@@ -24,6 +24,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import space.trendflux.winflux.agent.reportVolumeCsv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +130,32 @@ fun IntelligenceScreen(model: AppModel) {
     val submitted = submittedCallStats(contacts, now)
     val volume = reportVolume(contacts, now, ZoneId.systemDefault())
     val peak = (volume.maxOfOrNull { it.count } ?: 0).coerceAtLeast(1)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportStatus by remember { mutableStateOf("") }
+    var exportBusy by remember { mutableStateOf(false) }
+    var exportPayload by remember { mutableStateOf<String?>(null) }
+    val exported = tr("CSV সংরক্ষিত হয়েছে", "CSV saved")
+    val exportFailed = tr("CSV সংরক্ষণ করা যায়নি", "Could not save CSV")
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val payload = exportPayload
+        exportPayload = null
+        if (uri == null || payload == null) {
+            exportBusy = false
+        } else {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: error("No output stream")
+                        stream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    }
+                    exportStatus = exported
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { exportStatus = exportFailed }
+                finally { exportBusy = false }
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SectionTitle(tr("গত ৭ দিনে আমার কাজ", "My work in the last 7 days")) }
         item { SyncLine(model.recentSync, contacts.isNotEmpty(), model::refresh) }
@@ -170,6 +205,17 @@ fun IntelligenceScreen(model: AppModel) {
                         LinearProgressIndicator(progress = { day.count.toFloat() / peak }, modifier = Modifier.fillMaxWidth())
                     }
                     Text(tr("জমা দেওয়া রিপোর্ট; লাইভ কল সংখ্যা নয়।", "Saved reports, not live call counts."), color = Muted)
+                    OutlinedButton(onClick = {
+                        exportStatus = ""
+                        exportPayload = reportVolumeCsv(volume)
+                        exportBusy = true
+                        try { export.launch("winflux-report-volume.csv") }
+                        catch (_: Exception) { exportPayload = null; exportBusy = false; exportStatus = exportFailed }
+                    }, enabled = !exportBusy && model.recentSync is Sync.Done) {
+                        Text(tr("দৈনিক রিপোর্ট CSV", "Export daily report CSV"))
+                    }
+                    Text(tr("শুধু তারিখ ও সংখ্যা; নাম, ফোন নম্বর বা নোট নেই।", "Dates and counts only; no names, numbers or notes."), color = Muted)
+                    if (exportStatus.isNotBlank()) Text(exportStatus, color = Muted)
                 }
             }
         }
@@ -247,6 +293,6 @@ fun ProfileScreen(model: AppModel) {
         Button(onClick = model::signOut, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-out"), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)) {
             Text(tr("সাইন আউট", "Sign out"), fontWeight = FontWeight.SemiBold)
         }
-        Text("WinFlux 3.0.11", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Text("WinFlux 3.0.12", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }

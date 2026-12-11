@@ -44,3 +44,11 @@ fun reportVolume(contacts: List<Contact>, now: Instant, zone: ZoneId): List<Repo
         ReportDay(date, reports.size, reports.count { it.result == "connected" })
     }
 }
+
+// Aggregate-only export. No customer identifiers, phone numbers, free text or raw device history.
+fun reportVolumeCsv(days: List<ReportDay>): String = buildString {
+    append("date,reports,connected\r\n")
+    days.sortedBy { it.date }.forEach { day ->
+        append(day.date).append(',').append(day.count).append(',').append(day.connected).append("\r\n")
+    }
+}

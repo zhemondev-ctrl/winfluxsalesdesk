@@ -39,4 +39,11 @@ class ReportAnalyticsTest {
         assertEquals(1, days.last().connected)
         assertEquals(0, days.first().count)
     }
+    @Test fun exportContainsOnlyAggregateColumns() {
+        val days = reportVolume(listOf(report(1, "2026-12-11T09:00:00Z")), now, zone)
+        val csv = reportVolumeCsv(days)
+        assertEquals("date,reports,connected", csv.lineSequence().first())
+        assertEquals("2026-12-11,1,1", csv.lineSequence().filter { it.isNotEmpty() }.last())
+        assertEquals(8, csv.lineSequence().count { it.isNotEmpty() })
+    }
 }

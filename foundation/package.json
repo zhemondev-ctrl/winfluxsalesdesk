@@ -1,0 +1,1 @@
+{"name":"winflux-foundation-demo","private":true,"type":"module","scripts":{"test":"node --experimental-strip-types --test tests/foundation.test.ts"}}

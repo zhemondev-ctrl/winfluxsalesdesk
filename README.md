@@ -20,3 +20,6 @@ gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug
 See [Android documentation](android-direct/README.md) and GitHub Actions. The workflow publishes a debug APK, signature report and SHA-256. Company signing is optional via repository secrets; without a stable key this is not a production release. No new permissions, backend credentials or migrations. The authorized backend remains jiltgrsdszzmnmfylkxe. Live API acceptance, manager roles, property booking, persistent offline queue and production release signing remain separate gates.
 
 Tracking issue: #2.
+
+## 3.0.12
+Added explicit aggregate-only daily report CSV export using Android document picker. No raw call history or customer identifiers are exported. The existing synthetic booking and lead-domain foundation is available under `foundation/` with its own CI; it is a test model, not a live inventory API or production booking engine.
