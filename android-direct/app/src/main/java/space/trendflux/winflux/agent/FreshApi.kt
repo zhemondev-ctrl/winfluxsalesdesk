@@ -53,6 +53,23 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         fun read(t:String,order:String="created_at.desc")=rows(s,"$t?org_id=eq.$org&select=*&order=$order&limit=100")
         return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList(),if(m.role=="manager")team(s,m)else emptyList())
     }
+    fun submitOrConfirmReport(s:FreshSession,orgId:String,body:JSONObject){
+        val org=UUID.fromString(orgId)
+        val user=UUID.fromString(s.userId)
+        val task=UUID.fromString(body.getString("p_task"))
+        val report=UUID.fromString(body.getString("p_report"))
+        require(UUID.fromString(body.getString("p_org"))==org)
+        try {
+            rpc(s,"wf_submit_report",body)
+        } catch (failure:Exception) {
+            if (failure !is FreshError && failure !is java.io.IOException) throw failure
+            val received=try {
+                rows(s,"wf_reports?select=id&id=eq.$report&org_id=eq.$org&task_id=eq.$task&author_id=eq.$user&limit=1")
+                    .singleOrNull()?.optString("id")==report.toString()
+            } catch (_:Exception) { false }
+            if (!received) throw failure
+        }
+    }
     fun rpc(s:FreshSession,name:String,body:JSONObject):String{
         require(name in setOf("wf_create_lead","wf_assign_task","wf_transition_task","wf_submit_report"))
         return request("/rest/v1/rpc/"+name,s,body)

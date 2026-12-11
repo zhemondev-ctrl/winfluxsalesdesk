@@ -53,4 +53,27 @@ class FreshApiTest {
         try { api.team(FreshSession("token",organization),FreshMember(organization,"agent")); fail("Expected refusal") }
         catch(e:FreshError){ assertEquals(403,e.status) }
     }
+
+    @Test fun lostReportResponseIsReconciledByExactScopeAndId(){
+        val org="11111111-2222-3333-4444-555555555555"
+        val user="22222222-3333-4444-5555-666666666666"
+        val task="33333333-4444-5555-6666-777777777777"
+        val report="44444444-5555-6666-7777-888888888888"
+        var posts=0
+        val api=FreshApi(Transport{method,url,headers,_->
+            assertEquals("Bearer token",headers["Authorization"])
+            if(method=="POST"){posts++;HttpResponse(409,"{\"code\":\"40001\"}")}
+            else {
+                assertTrue(url.contains("id=eq.$report&org_id=eq.$org&task_id=eq.$task&author_id=eq.$user"))
+                HttpResponse(200,"[{\"id\":\"$report\"}]")
+            }
+        },"https://test.invalid","public")
+        api.submitOrConfirmReport(FreshSession("token",user),org,JSONObject().put("p_org",org).put("p_task",task).put("p_report",report))
+        assertEquals(1,posts)
+    }
+    @Test(expected=FreshError::class) fun missingReceiptDoesNotReportSuccess(){
+        val id="11111111-2222-3333-4444-555555555555"
+        val api=FreshApi(Transport{method,_,_,_->if(method=="POST")HttpResponse(409,"{}")else HttpResponse(200,"[]")},"https://test.invalid","public")
+        api.submitOrConfirmReport(FreshSession("token",id),id,JSONObject().put("p_org",id).put("p_task",id).put("p_report",id))
+    }
 }
