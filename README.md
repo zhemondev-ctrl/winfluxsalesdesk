@@ -29,3 +29,6 @@ Explicit session opt-in in Calls; when the app is resumed, recent CRM-dialled le
 
 ### 3.0.13 build correction
 Fixed the Kotlin/JVM setter collision (autoCallDetection property vs explicit setter) reported by Actions run 48771010840. New build must pass before release. No permission or scope expansion.
+
+## Production release
+See [production acceptance and release workflow](docs/PRODUCTION-RELEASE.md). Company signed candidate builds require configured signing credentials and reviewed acceptance; debug builds are not production deployments.

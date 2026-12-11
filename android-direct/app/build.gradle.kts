@@ -25,7 +25,10 @@ android {
     }
     buildTypes {
         debug { if (companyKey.isNotBlank()) signingConfig = signingConfigs.getByName("company") }
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (companyKey.isNotBlank()) signingConfig = signingConfigs.getByName("company")
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

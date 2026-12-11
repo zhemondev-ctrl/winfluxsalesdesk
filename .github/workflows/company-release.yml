@@ -1,0 +1,77 @@
+name: Company signed release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      acceptance_evidence:
+        description: 'URL of reviewed runtime acceptance and rollout approval evidence'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: company-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      KEYSTORE_BASE64: ${{ secrets.WINFLUX_KEYSTORE_BASE64 }}
+      WINFLUX_KEYSTORE_PASSWORD: ${{ secrets.WINFLUX_KEYSTORE_PASSWORD }}
+      WINFLUX_KEY_ALIAS: ${{ secrets.WINFLUX_KEY_ALIAS }}
+      WINFLUX_KEY_PASSWORD: ${{ secrets.WINFLUX_KEY_PASSWORD }}
+      EXPECTED_CERT: ${{ vars.WINFLUX_SIGNING_CERT_SHA256 }}
+      ACCEPTANCE_EVIDENCE: ${{ inputs.acceptance_evidence }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject missing release prerequisites
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 WINFLUX_KEYSTORE_PASSWORD WINFLUX_KEY_ALIAS WINFLUX_KEY_PASSWORD EXPECTED_CERT; do
+            if [[ -z "${!name}" ]]; then echo "Required configuration missing: $name"; exit 1; fi
+          done
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$ACCEPTANCE_EVIDENCE" == https://* ]]
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/company.jks"
+          test -s "$RUNNER_TEMP/company.jks"
+          echo "WINFLUX_KEYSTORE=$RUNNER_TEMP/company.jks" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Backend boundary and Android SDK
+        run: |
+          set -euo pipefail
+          python3 android-direct/scripts/check_backend.py
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and signed release APK
+        run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify company certificate and APK permissions
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp android-direct/app/build/outputs/apk/release/app-release.apk release/WinFlux-company.apk
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" verify --verbose --print-certs release/WinFlux-company.apk | tee release/SIGNATURE.txt
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/SIGNATURE.txt)"
+          [[ "${ACTUAL,,}" == "${EXPECTED_CERT,,}" ]]
+          "$BT/aapt2" dump permissions release/WinFlux-company.apk | tee release/PERMISSIONS.txt
+          if grep "uses-permission" release/PERMISSIONS.txt | grep -vE "android.permission.(INTERNET|READ_CALL_LOG)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then exit 1; fi
+          grep -q "android.permission.READ_CALL_LOG" release/PERMISSIONS.txt
+          (cd release && sha256sum WinFlux-company.apk > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > release/COMMIT.txt
+          printf '%s\n' "$ACCEPTANCE_EVIDENCE" > release/ACCEPTANCE-EVIDENCE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinFlux-company-signed-candidate
+          path: release/
+          if-no-files-found: error
+      - name: Remove transient signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/company.jks"
