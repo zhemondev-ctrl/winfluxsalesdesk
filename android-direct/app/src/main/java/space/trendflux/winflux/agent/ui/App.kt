@@ -113,7 +113,7 @@ private fun SignInScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth().background(Ink).statusBarsPadding().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("WinFlux", color = Cream, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("WinFlux · Winstone", color = Cream, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 LanguageSwitch(model, Lime)
             }
             Text(tr("প্রতিটি লিডের একটি পরের ধাপ থাকে।", "Every lead gets a next step."), color = Cream, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 20.dp, end = 12.dp))
@@ -240,32 +240,39 @@ fun ChangePinForm(model: AppModel, forced: Boolean, onDone: () -> Unit) {
 @Composable
 private fun Shell(model: AppModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var propertyOpen by rememberSaveable { mutableStateOf(false) }
+    var properties by remember { mutableStateOf<List<space.trendflux.winflux.agent.PropertyDraft>>(emptyList()) }
     val inLead = model.openLeadId != null
     BackHandler(enabled = model.reporting) { model.cancelReport() }
     BackHandler(enabled = inLead && !model.reporting) { model.closeLead() }
-    BackHandler(enabled = !inLead && tab != 0) { tab = 0 }
+    BackHandler(enabled = !inLead && !propertyOpen && tab != 0) { tab = 0 }
+    BackHandler(enabled = propertyOpen && !inLead && !model.reporting) { propertyOpen = false }
     val titles = listOf(tr("আজ", "Today"), tr("লিড", "Leads"), tr("কল", "Calls"), tr("ইন্টেলিজেন্স", "Intelligence"), tr("প্রোফাইল", "Profile"))
     val icons = listOf(Icons.Filled.Home, Icons.AutoMirrored.Filled.List, Icons.Filled.Call, Icons.Filled.Star, Icons.Filled.Person)
     Scaffold(
         containerColor = Cream,
         topBar = {
             Row(Modifier.fillMaxWidth().background(Ink).statusBarsPadding().padding(start = 4.dp, end = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (inLead) IconButton(onClick = { if (model.reporting) model.cancelReport() else model.closeLead() }) {
+                if (inLead || propertyOpen) IconButton(onClick = { if (model.reporting) model.cancelReport() else if (inLead) model.closeLead() else propertyOpen = false }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("ফিরে যান", "Back"), tint = Cream)
                 } else Spacer(Modifier.width(12.dp))
                 Text(
                     when {
                         model.reporting -> tr("কল-পরবর্তী রিপোর্ট", "After-call report")
                         inLead -> tr("লিড", "Lead")
+                        propertyOpen -> tr("প্রপার্টি", "Properties")
                         else -> "WinFlux · ${titles[tab]}"
                     },
                     color = Cream, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                 )
-                if (!model.reporting) IconButton(onClick = model::refresh) { Icon(Icons.Filled.Refresh, contentDescription = tr("আবার আনুন", "Refresh"), tint = Cream) }
+                if (!inLead && !model.reporting && !propertyOpen) TextButton(onClick = { propertyOpen = true }) {
+                    Text(tr("প্রপার্টি", "Property"), color = Lime)
+                }
+                if (!model.reporting && !propertyOpen) IconButton(onClick = model::refresh) { Icon(Icons.Filled.Refresh, contentDescription = tr("আবার আনুন", "Refresh"), tint = Cream) }
             }
         },
         bottomBar = {
-            if (!model.reporting) NavigationBar(containerColor = Paper) {
+            if (!model.reporting && !propertyOpen) NavigationBar(containerColor = Paper) {
                 titles.forEachIndexed { index, title ->
                     NavigationBarItem(
                         selected = tab == index && !inLead,
@@ -285,6 +292,7 @@ private fun Shell(model: AppModel) {
                 when {
                     model.reporting -> ReportScreen(model)
                     inLead -> LeadScreen(model)
+                    propertyOpen -> PropertyWorkspace(properties, onChange = { properties = it })
                     tab == 0 -> TodayScreen(model) { tab = 1 }
                     tab == 1 -> LeadsScreen(model)
                     tab == 2 -> CallsScreen(model)

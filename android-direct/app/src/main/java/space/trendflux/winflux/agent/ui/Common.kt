@@ -53,22 +53,22 @@ import space.trendflux.winflux.agent.whenLabel
 import java.time.Instant
 import java.time.ZoneId
 
-// WinFlux colours from the owner's logo: cream, deep teal, emerald, a little lime.
-val Ink = Color(0xFF0B272B)
-val Cream = Color(0xFFF9F5EA)
-val Emerald = Color(0xFF19C27F)
-val Lime = Color(0xFF9DE811)
+// Winstone corporate navy and gold; legacy color names retained for existing callers.
+val Ink = Color(0xFF10243D)
+val Cream = Color(0xFFF8F9FC)
+val Emerald = Color(0xFFD4B780)
+val Lime = Color(0xFFF5EBD8)
 val Paper = Color(0xFFFFFFFF)
-val Line = Color(0xFFE0E7E3)
-val Muted = Color(0xFF5A6B6D)
+val Line = Color(0xFFE2E7EE)
+val Muted = Color(0xFF526277)
 val Danger = Color(0xFFB3261E)
 val Amber = Color(0xFF805000)
 
 val WinFluxColors = lightColorScheme(
     primary = Emerald, onPrimary = Ink,
-    primaryContainer = Color(0xFFD3F4E4), onPrimaryContainer = Ink,
+    primaryContainer = Color(0xFFF5EBD8), onPrimaryContainer = Ink,
     secondary = Ink, onSecondary = Cream,
-    secondaryContainer = Color(0xFFE3EEE9), onSecondaryContainer = Ink,
+    secondaryContainer = Color(0xFFE8EDF4), onSecondaryContainer = Ink,
     tertiary = Lime, onTertiary = Ink,
     background = Cream, onBackground = Ink,
     surface = Paper, onSurface = Ink,
@@ -114,7 +114,7 @@ fun StatusPill(status: ActionStatus) {
     val (background, foreground) = when (status) {
         ActionStatus.ESCALATED -> Danger to Color.White
         ActionStatus.OVERDUE -> Color(0xFFFBE4E1) to Danger
-        ActionStatus.TODAY -> Color(0xFFD3F4E4) to Ink
+        ActionStatus.TODAY -> Color(0xFFF5EBD8) to Ink
         ActionStatus.NONE -> Color(0xFFFFEBC7) to Amber
         ActionStatus.UPCOMING -> Color(0xFFEFE9D8) to Muted
     }
@@ -167,7 +167,7 @@ fun LeadRow(lead: Lead, onOpen: () -> Unit, onCall: (() -> Unit)? = null) {
     val status = actionStatus(lead.nextFollowUpAt, Instant.now(), ZoneId.systemDefault())
     Panel(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFE3EEE9), modifier = Modifier.size(42.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFE8EDF4), modifier = Modifier.size(42.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(lead.name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.ifBlank { "L" }, fontWeight = FontWeight.Bold, color = Ink)
                 }
@@ -181,7 +181,7 @@ fun LeadRow(lead: Lead, onOpen: () -> Unit, onCall: (() -> Unit)? = null) {
                 )
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StatusPill(status)
-                    Pill(stageLabel(lead.stage, bn), Color(0xFFE3EEE9), Ink)
+                    Pill(stageLabel(lead.stage, bn), Color(0xFFE8EDF4), Ink)
                     if (lead.doNotContact) Pill(tr("যোগাযোগ নিষেধ", "Do not contact"), Danger, Color.White)
                 }
             }
