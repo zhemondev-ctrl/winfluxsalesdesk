@@ -101,7 +101,7 @@ fun ReportScreen(model: AppModel) {
         }
 
         if (draft.channel == Channel.CALL && !locked && !lead.doNotContact) {
-            BusinessCallLogPanel(lead.id, lead.phone, draft.summary, attemptAt = model.dialledAt.takeIf { model.dialledLeadId == lead.id }) { note ->
+            BusinessCallLogPanel(lead.id, lead.phone, draft.summary, attemptAt = model.dialledAt.takeIf { model.dialledLeadId == lead.id }, autoDetect = model.autoCallDetection) { note ->
                 model.draft = model.draft.copy(summary = note)
             }
         }

@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,16 +30,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import space.trendflux.winflux.agent.SUMMARY_MAX
 import space.trendflux.winflux.agent.CallReviewWindow
+import space.trendflux.winflux.agent.automaticReviewAllowed
 import java.time.Instant
 
-private data class BusinessCall(val at: Long, val duration: Long, val type: Int)
+internal data class BusinessCall(val at: Long, val duration: Long, val type: Int)
 
-private fun permitted(context: Context) =
+internal fun permitted(context: Context) =
     context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
 
 // The system provider is asked for one lead number, never for the whole call history.
 // An exact E.164 match is checked again locally; unmatched data is not retained.
-private fun readLeadCalls(context: Context, phone: String, attemptAt: Instant?): List<BusinessCall> {
+internal fun readLeadCalls(context: Context, phone: String, attemptAt: Instant?): List<BusinessCall> {
     if (!permitted(context)) throw SecurityException("Call log permission not granted")
     val normalized = PhoneNumberUtils.formatNumberToE164(phone, "BD") ?: return emptyList()
     val window = CallReviewWindow.forRequest(Instant.now(), attemptAt) ?: return emptyList()
@@ -72,7 +74,7 @@ private fun direction(type: Int): String = when (type) {
 
 // Attaching a note is not a new contact event and never asserts a server-verified call.
 @Composable
-fun BusinessCallLogPanel(leadId: String, phone: String, summary: String, attemptAt: Instant? = null, onAttach: (String) -> Unit) {
+fun BusinessCallLogPanel(leadId: String, phone: String, summary: String, attemptAt: Instant? = null, autoDetect: Boolean = false, onAttach: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var records by remember(leadId, phone, attemptAt) { mutableStateOf<List<BusinessCall>>(emptyList()) }
@@ -86,6 +88,21 @@ fun BusinessCallLogPanel(leadId: String, phone: String, summary: String, attempt
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         records = emptyList()
         status = if (granted) ready else denied
+    }
+    val foreground = rememberCallReviewForeground()
+    LaunchedEffect(leadId, phone, attemptAt, autoDetect, foreground) {
+        if (!autoDetect || !foreground || !permitted(context) || phone.isBlank() || !automaticReviewAllowed(Instant.now(), attemptAt)) return@LaunchedEffect
+        busy = true
+        status = ""
+        records = emptyList()
+        try {
+            val found = detectRecentBusinessCalls(context, phone, requireNotNull(attemptAt))
+            if (!permitted(context)) status = denied
+            else { records = found; if (found.isEmpty()) status = empty }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: SecurityException) { status = denied }
+        catch (_: Exception) { status = failed }
+        finally { busy = false }
     }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -67,6 +67,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var detailSync by mutableStateOf<Sync>(Sync.Idle); private set
     var brief by mutableStateOf<BriefState>(BriefState.None); private set
     // Set when the agent opened the dialler from a lead, only to remind them to report.
+    var autoCallDetection by mutableStateOf(false); private set
+    fun setAutoCallDetection(enabled: Boolean) { if (phase == Phase.READY) autoCallDetection = enabled }
     var dialledLeadId by mutableStateOf<String?>(null); private set
     var dialledAt by mutableStateOf<Instant?>(null); private set
 
@@ -166,7 +168,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         leads = emptyList(); recent = emptyList(); history = emptyList()
         leadsSync = Sync.Idle; recentSync = Sync.Idle; detailSync = Sync.Idle
         openLeadId = null; openLead = null; brief = BriefState.None; dismissDialReview()
-        reporting = false; draft = ReportDraft(); save = SaveState.Editing; pendingReports.clear()
+        reporting = false; draft = ReportDraft(); save = SaveState.Editing; pendingReports.clear(); autoCallDetection = false
         callMark = null; callStartedAt = null; callFailed = null
         verificationFailure = null
         notice = why

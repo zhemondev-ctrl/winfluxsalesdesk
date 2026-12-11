@@ -17,3 +17,7 @@ data class CallReviewWindow(val since: Instant, val until: Instant, val outgoing
         }
     }
 }
+
+/** Automatic foreground detection is limited to a recent CRM dial attempt. Manual review remains available. */
+fun automaticReviewAllowed(now: Instant, attemptAt: Instant?): Boolean =
+    attemptAt != null && !attemptAt.isAfter(now) && !attemptAt.isBefore(now.minus(Duration.ofMinutes(30)))

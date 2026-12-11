@@ -23,3 +23,6 @@ Tracking issue: #2.
 
 ## 3.0.12
 Added explicit aggregate-only daily report CSV export using Android document picker. No raw call history or customer identifiers are exported. The existing synthetic booking and lead-domain foundation is available under `foundation/` with its own CI; it is a test model, not a live inventory API or production booking engine.
+
+## 3.0.13 company phone detection
+Explicit session opt-in in Calls; when the app is resumed, recent CRM-dialled lead metadata is checked with the already-granted Android call-log permission, bounded retries, a 30-minute automatic window, and manual fallback. Review/select before reporting; no new permissions, background monitoring, audio recording or full-history sync. Android hard-restricted permission eligibility and live company handset validation remain deployment gates.

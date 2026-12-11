@@ -82,6 +82,7 @@ fun CallsScreen(model: AppModel) {
                 }
             }
         }
+        item { CompanyCallDetectionSettings(model) }
         item { SectionTitle(tr("আমার রিপোর্ট — গত ৭ দিন", "My reports — last 7 days")) }
         item { SyncLine(model.recentSync, model.recent.isNotEmpty(), model::refresh) }
         if (model.recent.isEmpty() && model.recentSync is Sync.Done) item {
@@ -293,6 +294,6 @@ fun ProfileScreen(model: AppModel) {
         Button(onClick = model::signOut, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-out"), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)) {
             Text(tr("সাইন আউট", "Sign out"), fontWeight = FontWeight.SemiBold)
         }
-        Text("WinFlux 3.0.12", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Text("WinFlux 3.0.13", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }

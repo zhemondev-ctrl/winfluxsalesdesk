@@ -315,6 +315,7 @@ private fun PendingCallReviewBanner(model: AppModel) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text(tr("ডায়ালার খোলা হয়েছিল", "Dialler was opened"), fontWeight = FontWeight.SemiBold)
             Text(tr("কল হয়েছে কি না নিশ্চিত নয়। কল শেষ হলে রিপোর্ট দিন।", "Call connection is unknown. Review after the call."), style = MaterialTheme.typography.bodySmall)
+            if (eligible && current != null && model.autoCallDetection) CompanyCallDetectionStatus(current.id, current.phone, model.dialledAt)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = model::openDialReview, enabled = !opened || eligible) {
                     Text(if (eligible) tr("ইন্টারভিউ শুরু", "Start interview") else tr("লিড খুলুন", "Open lead"))
