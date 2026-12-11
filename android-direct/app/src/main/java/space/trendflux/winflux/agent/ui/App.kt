@@ -73,7 +73,12 @@ fun WinFluxApp(model: AppModel) {
         CompositionLocalProvider(LocalBengali provides model.bengali) {
             Surface(Modifier.fillMaxSize(), color = Cream) {
                 when (model.phase) {
-                    Phase.STARTING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Emerald) }
+                    Phase.STARTING -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.foundation.Image(painter = androidx.compose.ui.res.painterResource(space.trendflux.winflux.agent.R.drawable.ic_mark), contentDescription = null, modifier = Modifier.size(88.dp))
+                        Text("WinFlux Sales Desk", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Winstone Properties Ltd.", style = MaterialTheme.typography.bodyMedium)
+                        CircularProgressIndicator(color = Emerald)
+                    }
                     Phase.VERIFY_FAILED -> Column(
                         Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
