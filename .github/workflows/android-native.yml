@@ -1,0 +1,81 @@
+name: Android native app
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['android-direct/**', 'supabase/config.toml', '.github/workflows/android-native.yml']
+  push:
+    branches: [main, 'apk/**', 'feat/unified-salesdesk']
+    paths: ['android-direct/**', 'supabase/config.toml', '.github/workflows/android-native.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Optional company signing key, so each new build installs over the last one. Without these
+      # secrets the build is signed with a throwaway key made for this run.
+      KEYSTORE_BASE64: ${{ secrets.WINFLUX_KEYSTORE_BASE64 }}
+      WINFLUX_KEYSTORE_PASSWORD: ${{ secrets.WINFLUX_KEYSTORE_PASSWORD }}
+      WINFLUX_KEY_ALIAS: ${{ secrets.WINFLUX_KEY_ALIAS }}
+      WINFLUX_KEY_PASSWORD: ${{ secrets.WINFLUX_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify authorized Supabase project
+        run: python3 android-direct/scripts/check_backend.py
+      - name: Check Android SDK
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" > /dev/null
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" > /dev/null
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Use the company signing key when one is set
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/winflux.jks"
+          echo "WINFLUX_KEYSTORE=$RUNNER_TEMP/winflux.jks" >> "$GITHUB_ENV"
+      - name: Unit tests and debug APK
+        run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify signature, permissions and checksum
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          VERSION="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android-direct/app/build.gradle.kts)"
+          mkdir -p native
+          cp android-direct/app/build/outputs/apk/debug/app-debug.apk "native/WinFlux-$VERSION.apk"
+          cd native
+          "$BT/apksigner" verify --verbose --print-certs "WinFlux-$VERSION.apk" | tee SIGNATURE.txt
+          "$BT/aapt2" dump permissions "WinFlux-$VERSION.apk" | tee PERMISSIONS.txt
+          # The app may use internet only.
+          # No phone state, contacts, microphone, location or storage. (The receiver is added by
+          # the Android libraries and guards the app's own broadcasts.)
+          if grep "uses-permission" PERMISSIONS.txt | grep -v "android.permission.INTERNET" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+            echo "Unexpected permission requested" >&2; exit 1
+          fi
+          grep -q "android.permission.INTERNET" PERMISSIONS.txt
+          sha256sum "WinFlux-$VERSION.apk" | tee SHA256SUMS
+          {
+            echo "### WinFlux Android $VERSION"
+            echo '```'; cat SHA256SUMS; grep -E "Verified using|certificate SHA-256" SIGNATURE.txt; echo '```'
+            if [ -n "${WINFLUX_KEYSTORE:-}" ]; then echo "Signed with the company key."; else echo "Signed with a throwaway key: uninstall the previous build before installing this one."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinFlux-Android-Native
+          path: native/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-results
+          path: android-direct/app/build/test-results/
+          if-no-files-found: ignore
