@@ -48,13 +48,13 @@ fun FreshWinFlux(){
                 if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
                 if(active==null)item{
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                        OutlinedTextField(email,{email=it.take(254)},label={Text("Work email")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(email,{email=it.take(254)},label={Text("Employee ID / Work email")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-                        Button(enabled=!busy&&email.contains("@")&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
+                        Button(enabled=!busy&&employeeLoginAddress(email)!=null&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
                             val entered=password;val address=email;password="";busy=true;error=""
                             scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to api.members(a)};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
                         }){Text("Sign in")}
-                        Text("Company-provisioned account required.",color=Muted)
+                        Text("Enter your assigned employee ID and private password. Company-provisioned account required.",color=Muted)
                     }
                 }else{if(members.isEmpty())item{Text("No active employee membership. Contact administrator.")};items(members){v->Button(onClick={m=v},modifier=Modifier.fillMaxWidth()){Text(v.role+" · "+v.org.take(8))}};item{TextButton(onClick=::logout){Text("Sign out")}}}
             }

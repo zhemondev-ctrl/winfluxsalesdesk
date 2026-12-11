@@ -3,6 +3,16 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.UUID
 
+// Internal account alias; employee IDs are not credentials.
+private val employeeIdPattern = Regex("^WIN[0-9]{4}$", RegexOption.IGNORE_CASE)
+fun employeeLoginAddress(input: String): String? {
+    val value = input.trim()
+    return when {
+        employeeIdPattern.matches(value) -> value.lowercase(java.util.Locale.ROOT) + "@staff-login.trendflux.space"
+        value.length <= 254 && value.matches(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) -> value
+        else -> null
+    }
+}
 class FreshError(val status:Int,val code:String=""):Exception("Request rejected")
 data class FreshSession(val token:String,val userId:String)
 data class FreshMember(val org:String,val role:String)
@@ -16,7 +26,9 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         return r.body
     }
     fun signIn(email:String,password:String):FreshSession{
-        val j=JSONObject(request("/auth/v1/token?grant_type=password",body=JSONObject().put("email",email.trim()).put("password",password)))
+        val address=employeeLoginAddress(email) ?: throw FreshError(400)
+        if(password.isBlank()) throw FreshError(400)
+        val j=JSONObject(request("/auth/v1/token?grant_type=password",body=JSONObject().put("email",address).put("password",password)))
         val user=j.getJSONObject("user").getString("id");UUID.fromString(user)
         val token=j.getString("access_token");require(token.isNotBlank())
         return FreshSession(token,user)
