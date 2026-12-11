@@ -108,6 +108,57 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     LaunchedEffect(Unit){execute()}
     val d=data;val lead=d?.leads?.firstOrNull{it.optString("id")==leadId};val task=d?.tasks?.firstOrNull{it.optString("id")==taskId}
     val dueAt=runCatching{Instant.parse(due)}.getOrNull();val nextAt=runCatching{Instant.parse(next)}.getOrNull()
+    val outbox=remember(context,s.userId,m.org){ReportOutbox(context,s.userId,m.org)}
+    var pendingReports by remember {mutableIntStateOf(0)}
+    var syncMessage by remember {mutableStateOf("")}
+    var retryAutomatically by remember {mutableStateOf(true)}
+    fun syncReports(manual:Boolean=false){
+        if(manager||busy||(!manual&&!retryAutomatically))return
+        busy=true
+        scope.launch {
+            try {
+                val rows=withContext(Dispatchers.IO){outbox.pending()}
+                pendingReports=rows.size
+                if(rows.isEmpty())return@launch
+                var failureHint=""
+                var allowRetry=true
+                for(row in rows){
+                    try {
+                        pendingReports=withContext(Dispatchers.IO){
+                            api.submitOrConfirmReport(s,m.org,row)
+                            outbox.remove(row.getString("p_report"))
+                        }
+                    } catch(e:CancellationException){throw e}
+                    catch(e:Exception){
+                        val transient=e is java.io.IOException || (e is FreshError && (e.status==429||e.status>=500))
+                        if(!transient)allowRetry=false
+                        failureHint=if(transient) "Saved on this phone. Waiting to reconnect." else
+                            "Report still saved. Sign in again or ask your manager before retrying."
+                    }
+                }
+                retryAutomatically=allowRetry
+                syncMessage=if(pendingReports==0)"Reports synced." else failureHint
+                if(pendingReports==0) {
+                    try {data=withContext(Dispatchers.IO){api.load(s,m)}}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){}
+                }
+            } catch(e:CancellationException){throw e}
+            catch(_:Exception){retryAutomatically=false;syncMessage="Could not read saved reports. Do not clear storage."}
+            finally {busy=false}
+        }
+    }
+    LaunchedEffect(s.userId,m.org){
+        if(!manager){
+            try {pendingReports=withContext(Dispatchers.IO){outbox.pending().size}}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){retryAutomatically=false;syncMessage="Could not read saved reports. Do not clear storage."}
+            while(true){
+                if(pendingReports>0 && retryAutomatically && !busy)syncReports()
+                delay(30000)
+            }
+        }
+    }
     val tabs=if(manager)listOf("Command","Inbox","Review","More")else listOf("Command","Leads","Tasks","More")
     Scaffold(containerColor=FreshBackground,topBar={Column(Modifier.fillMaxWidth().background(FreshNavy).statusBarsPadding().padding(18.dp)){
         Text(if(manager)"MANAGER / WORKSPACE" else "AGENT / WORKSPACE",color=FreshGold,style=MaterialTheme.typography.labelSmall)
@@ -117,6 +168,15 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
             if(error.isNotBlank())item{Text(error,color=Danger)}
+            if(!manager&&(pendingReports>0||syncMessage.isNotBlank()))item{
+                Panel {
+                    Column {
+                        Text(if(pendingReports>0)"Saved on phone: "+pendingReports else "Report sync",fontWeight=FontWeight.SemiBold)
+                        if(syncMessage.isNotBlank())Text(syncMessage,color=FreshTextMuted)
+                        if(pendingReports>0)TextButton(enabled=!busy,onClick={syncReports(true)}){Text("Retry sync")}
+                    }
+                }
+            }
             if(d==null)item{Text(if(busy)"Loading…" else "Workspace unavailable. Refresh to retry.")}
             if(d!=null)when(tab){
                 "Command"->{
@@ -187,7 +247,24 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                         Text("Review the transcription. Device speech service may process audio.",color=FreshTextMuted)
                         listOf("connected","not_reached","follow_up","declined","other").forEach{o->Row{RadioButton(outcome==o,{outcome=o});Text(o,Modifier.padding(top=12.dp))}}
                         if(outcome=="follow_up")OutlinedTextField(next,{next=it.take(35)},label={Text("Next action · UTC ISO-8601")},modifier=Modifier.fillMaxWidth())
-                        Button(enabled=!busy&&note.isNotBlank()&&(outcome!="follow_up"||nextAt?.isAfter(Instant.now())==true),onClick={write("wf_submit_report",obj("p_org" to m.org,"p_task" to task.getString("id"),"p_report" to id(),"p_version" to task.getLong("version"),"p_note" to note.trim(),"p_outcome" to outcome,"p_next" to if(outcome=="follow_up")nextAt.toString()else null)){taskId="";note="";next="";outcome="other"}}){Text("Submit report")}
+                        Button(enabled=!busy&&note.isNotBlank()&&(outcome!="follow_up"||nextAt?.isAfter(Instant.now())==true),onClick={
+                            val body=obj("p_org" to m.org,"p_task" to task.getString("id"),"p_report" to id(),"p_version" to task.getLong("version"),"p_note" to note.trim(),"p_outcome" to outcome,"p_next" to if(outcome=="follow_up")nextAt.toString()else null)
+                            busy=true
+                            scope.launch {
+                                var saved=false
+                                try {
+                                    pendingReports=withContext(Dispatchers.IO){outbox.add(body)}
+                                    saved=true
+                                    taskId="";note="";next="";outcome="other"
+                                    syncMessage="Saved on this phone. Sync pending."
+                                    retryAutomatically=true
+                                } catch(e:CancellationException){throw e}
+                                catch(_:ReportAlreadyPending){syncMessage="A report for this task is already saved. Retry sync instead."}
+                                catch(_:Exception){syncMessage="Could not save this report. Keep this screen open and try again."}
+                                finally{busy=false}
+                                if(saved)syncReports()
+                            }
+                        }){Text("Save and sync report")}
                     }}}
                 }
                 else->{
