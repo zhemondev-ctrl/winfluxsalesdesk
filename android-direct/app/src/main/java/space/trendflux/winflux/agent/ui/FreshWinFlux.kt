@@ -59,7 +59,19 @@ fun FreshWinFlux(){
             val active=s;val member=m
             if(active!=null&&member!=null)key(active.userId,member.org,member.role){Workspace(api,active,member,::logout)}
             else LazyColumn(Modifier.fillMaxSize().imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                item{Text("WINSTONE PROPERTIES LTD.",color=FreshNavy,fontWeight=FontWeight.Bold);Text("WinFlux Sales Desk",style=MaterialTheme.typography.headlineMedium)}
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(space.trendflux.winflux.agent.R.drawable.ic_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Column {
+                            Text("WINSTONE PROPERTIES LTD.", color = FreshNavy, fontWeight = FontWeight.Bold)
+                            Text("WinFlux Sales Desk", style = MaterialTheme.typography.headlineMedium)
+                        }
+                    }
+                }
                 if(error.isNotBlank())item{Text(error,color=Danger)}
                 if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
                 if(active==null)item{
@@ -71,6 +83,8 @@ fun FreshWinFlux(){
                             scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to api.members(a)};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
                         }){Text("Sign in")}
                         Text("Enter your assigned employee ID and private password. Company-provisioned account required.",color=FreshTextMuted)
+                        Text("Designed, architected & developed by Zahid Hasan Emon", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
+                        Text("Head of IT · Brand Architect · Software & System Architect", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
                     }
                 }else{if(members.isEmpty())item{Text("No active employee membership. Contact administrator.")};items(members){v->Button(onClick={m=v},modifier=Modifier.fillMaxWidth()){Text(v.role+" · "+v.org.take(8))}};item{TextButton(onClick=::logout){Text("Sign out")}}}
             }
