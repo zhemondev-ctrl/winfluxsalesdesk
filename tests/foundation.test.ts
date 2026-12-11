@@ -34,3 +34,44 @@ test('local API smoke tests', async () => {
     assert.match(await (await fetch(url)).text(), /Local synthetic demo/);
   } finally { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); }
 });
+
+import { BookingLedger } from '../src/booking.ts';
+const makeLedger = () => new BookingLedger([
+  { id: 'unit-a', orgId: 'org-a', version: 0, status: 'available' },
+  { id: 'unit-b', orgId: 'org-b', version: 0, status: 'available' },
+  { id: 'unit-c', orgId: 'org-a', version: 0, status: 'available' },
+]);
+test('booking reserves an available unit and increments version', () => {
+  const result = makeLedger().reserve(manager, 'unit-a', 0, 'request-1');
+  assert.equal(result.version, 1); assert.equal(result.orgId, 'org-a');
+});
+test('booking rejects foreign organization without exposing unit', () => {
+  assert.throws(() => makeLedger().reserve(manager, 'unit-b', 0, 'request-1'), { code: 'NOT_FOUND' });
+});
+test('booking rejects inactive actor', () => {
+  assert.throws(() => makeLedger().reserve({ ...sales, active: false }, 'unit-a', 0, 'request-1'), { code: 'FORBIDDEN' });
+});
+test('booking duplicate request returns same immutable result', () => {
+  const ledger = makeLedger(); const first = ledger.reserve(sales, 'unit-a', 0, 'request-1');
+  assert.equal(ledger.reserve(sales, 'unit-a', 0, 'request-1'), first);
+  assert.equal(Object.isFrozen(first), true);
+});
+test('booking rejects conflicting idempotency payload', () => {
+  const ledger = makeLedger(); ledger.reserve(sales, 'unit-a', 0, 'request-1');
+  assert.throws(() => ledger.reserve(sales, 'unit-c', 0, 'request-1'), { code: 'IDEMPOTENCY_MISMATCH' });
+});
+test('booking rejects stale version and invalid request key', () => {
+  const ledger = makeLedger();
+  assert.throws(() => ledger.reserve(sales, 'unit-a', 1, 'request-1'), { code: 'CONFLICT' });
+  assert.throws(() => ledger.reserve(sales, 'unit-a', 0, ''), { code: 'INVALID_REQUEST' });
+});
+test('competing process-local reservations permit only one success', async () => {
+  const ledger = makeLedger();
+  const outcomes = await Promise.allSettled([
+    Promise.resolve().then(() => ledger.reserve(manager, 'unit-a', 0, 'request-1')),
+    Promise.resolve().then(() => ledger.reserve(sales, 'unit-a', 0, 'request-2')),
+  ]);
+  assert.equal(outcomes.filter(x => x.status === 'fulfilled').length, 1);
+  const failures = outcomes.filter(x => x.status === 'rejected');
+  assert.equal(failures.length, 1); assert.equal(failures[0].reason.code, 'CONFLICT');
+});
