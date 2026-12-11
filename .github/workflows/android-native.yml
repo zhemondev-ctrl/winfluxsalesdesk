@@ -39,7 +39,7 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" > /dev/null
           test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Use the company signing key when one is set
-        if: env.KEYSTORE_BASE64 != ''
+        if: ${{ !startsWith(github.head_ref || github.ref_name, 'apk/brand-') && env.KEYSTORE_BASE64 != '' }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/winflux.jks"
           echo "WINFLUX_KEYSTORE=$RUNNER_TEMP/winflux.jks" >> "$GITHUB_ENV"
