@@ -45,6 +45,21 @@ jobs:
           echo "WINFLUX_KEYSTORE=$RUNNER_TEMP/winflux.jks" >> "$GITHUB_ENV"
       - name: Unit tests and debug APK
         run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Pre-install release lint and unsigned assembly
+        run: |
+          set -euo pipefail
+          unset WINFLUX_KEYSTORE WINFLUX_KEYSTORE_PASSWORD WINFLUX_KEY_ALIAS WINFLUX_KEY_PASSWORD
+          gradle -p android-direct --no-daemon :app:lintRelease :app:assembleRelease
+          APK=android-direct/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/aapt2" dump badging "$APK" > release-badging.txt
+          grep -q "^package: name='space.trendflux.winflux.agent'" release-badging.txt
+          grep -q "^application-label:'WinFlux Sales Desk'" release-badging.txt
+          grep -q "^launchable-activity:" release-badging.txt
+          ! grep -q '^application-debuggable' release-badging.txt
+          ! "$BT/apksigner" verify "$APK" >/dev/null 2>&1
+          printf '%s\n' 'Release lint/unsigned assembly passed. Unsigned APK is not installable and will not be uploaded.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify signature, permissions and checksum
         run: |
           set -euo pipefail
