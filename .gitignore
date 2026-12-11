@@ -33,3 +33,12 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Web/backend secrets and generated outputs
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+coverage/
+src/generated/prisma/
