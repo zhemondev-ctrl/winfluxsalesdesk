@@ -1,10 +1,10 @@
 name: Foundation synthetic tests
 on:
   push:
-    branches: [main, 'feat/unified-salesdesk']
-    paths: ['foundation/**', '.github/workflows/foundation.yml']
+    branches: [main, 'feat/unified-salesdesk', 'release/**']
+    paths: ['foundation/**', '.github/workflows/foundation.yml', 'supabase/tests/**']
   pull_request:
-    paths: ['foundation/**', '.github/workflows/foundation.yml']
+    paths: ['foundation/**', '.github/workflows/foundation.yml', 'supabase/tests/**']
 permissions:
   contents: read
 jobs:
