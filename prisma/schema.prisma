@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// No invented models. Introspect authorized schema first, review and
+// exclude managed auth/storage schemas before generating application models.

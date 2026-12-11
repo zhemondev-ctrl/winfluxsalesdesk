@@ -1,0 +1,4 @@
+# Foundation v0.3 — synthetic demo
+This local-only Node 22 TypeScript prototype exercises organization-scoped lead access and transitions without connecting to a real database. No credentials or packages are required. It is not a Next.js or Android implementation, authenticated service or production release.
+Run `node --experimental-strip-types --test tests/foundation.test.ts` and `node --experimental-strip-types src/demo-server.ts`, then open http://127.0.0.1:3000. The server is read-only and binds to loopback. All sample data is synthetic. Do not deploy it as a CRM or add customer data.
+Domain checks demonstrate the policy intent, not live RLS enforcement. Database authorization, persistent storage, actual JWT tests, typecheck, signed Android app and production release remain blocked or incomplete.
