@@ -75,3 +75,5 @@ test('competing process-local reservations permit only one success', async () =>
   const failures = outcomes.filter(x => x.status === 'rejected');
   assert.equal(failures.length, 1); assert.equal(failures[0].reason.code, 'CONFLICT');
 });
+
+import './sales-command.test.ts';
