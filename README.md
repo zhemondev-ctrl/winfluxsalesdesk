@@ -32,3 +32,6 @@ Fixed the Kotlin/JVM setter collision (autoCallDetection property vs explicit se
 
 ## Production release
 See [production acceptance and release workflow](docs/PRODUCTION-RELEASE.md). Company signed candidate builds require configured signing credentials and reviewed acceptance; debug builds are not production deployments.
+
+## Lean delivery scope (3.0.16)
+Manual lead draft entry and CSV preview share validation. Central intake is manager-only in the Android UI, clears draft state when authorization is lost, and never creates server records. Agents use assigned leads, follow-up, reviewed voice notes and the system dialer. The sales-command foundation is synthetic; no live assignment, persistent audit or scheduler is implied. See [lean release matrix](docs/LEAN-RELEASE-MATRIX.md).

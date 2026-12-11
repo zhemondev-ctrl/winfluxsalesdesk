@@ -12,6 +12,25 @@ fun normalizedBusinessPhone(value: String): String? {
     return canonical.takeIf { it.matches(Regex("\\+[1-9][0-9]{7,14}")) }
 }
 
+/** The manual form and CSV import share one validation path. Draft only; never creates a CRM lead. */
+fun validatedLeadDraft(name: String, phone: String, source: String): LeadImportRow? {
+    val n = name.trim()
+    val s = source.trim()
+    val p = normalizedBusinessPhone(phone) ?: return null
+    if (n.isBlank() || n.length > 100 || n.any { it.isISOControl() } ||
+        s.length > 100 || s.any { it.isISOControl() }) return null
+    return LeadImportRow(n, p, s)
+}
+
+fun appendLeadDraft(preview: LeadImportPreview?, row: LeadImportRow, existingPhones: Set<String>): LeadImportPreview? {
+    val valid = validatedLeadDraft(row.name, row.phone, row.source) ?: return null
+    val prior = preview ?: LeadImportPreview(emptyList(), 0, 0)
+    if (prior.rows.size >= 1000) return null
+    val seen = (existingPhones + prior.rows.map { it.phone }).mapNotNull(::normalizedBusinessPhone).toSet()
+    if (valid.phone in seen) return null
+    return prior.copy(rows = prior.rows + valid)
+}
+
 /** Strict bounded CSV reader. Supports quoted fields, escaped quotes and CRLF. Never writes to CRM. */
 fun previewLeadCsv(reader: Reader, existingPhones: Set<String> = emptySet()): LeadImportPreview {
     val data = StringBuilder()
@@ -67,12 +86,10 @@ fun previewLeadCsv(reader: Reader, existingPhones: Set<String> = emptySet()): Le
     val rows = mutableListOf<LeadImportRow>()
     var invalid = 0; var duplicates = 0
     for (r in records.drop(1)) {
-        val name = r.getOrNull(nameIndex).orEmpty()
-        val phone = normalizedBusinessPhone(r.getOrNull(phoneIndex).orEmpty())
-        val source = r.getOrNull(sourceIndex).orEmpty()
-        if (r.size != header.size || name.isBlank() || name.length > 100 || name.any { it.isISOControl() } || phone == null || source.length > 100 || source.any { it.isISOControl() }) invalid++
-        else if (!seen.add(phone)) duplicates++
-        else rows.add(LeadImportRow(name, phone, source))
+        val draft = validatedLeadDraft(r.getOrNull(nameIndex).orEmpty(), r.getOrNull(phoneIndex).orEmpty(), r.getOrNull(sourceIndex).orEmpty())
+        if (r.size != header.size || draft == null) invalid++
+        else if (!seen.add(draft.phone)) duplicates++
+        else rows.add(draft)
     }
     return LeadImportPreview(rows, invalid, duplicates)
 }

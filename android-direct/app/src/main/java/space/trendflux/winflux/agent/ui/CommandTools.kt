@@ -25,9 +25,20 @@ fun CentralInboxScreen(model: AppModel) {
     var error by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<LeadImportPreview?>(null) }
     var staff by remember { mutableStateOf("") }
+    var manualOpen by remember { mutableStateOf(false) }
+    var manualName by remember { mutableStateOf("") }
+    var manualPhone by remember { mutableStateOf("") }
+    var manualSource by remember { mutableStateOf("") }
+    var manualError by remember { mutableStateOf(false) }
     var allocations by remember { mutableStateOf<List<AllocationPreview>>(emptyList()) }
     val manager = model.member?.role == "manager"
-    val authorized = model.leadsSync is Sync.Done && model.member != null
+    val authorized = model.leadsSync is Sync.Done && manager
+    LaunchedEffect(authorized) {
+        if (!authorized) {
+            consent = false; preview = null; allocations = emptyList(); staff = ""
+            manualOpen = false; manualName = ""; manualPhone = ""; manualSource = ""; manualError = false
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && consent && authorized) {
             busy = true; error = false; preview = null; allocations = emptyList()
@@ -37,7 +48,7 @@ fun CentralInboxScreen(model: AppModel) {
                     val result = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { previewLeadCsv(it, existing) } ?: error("Cannot read file")
                     }
-                    preview = result
+                    if (model.member?.role == "manager" && model.leadsSync is Sync.Done && consent) preview = result
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { error = true }
                 finally { busy = false }
@@ -49,11 +60,26 @@ fun CentralInboxScreen(model: AppModel) {
             Panel {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle(tr("সেন্ট্রাল লিড ইনবক্স", "Central Lead Inbox"))
-                    Text(tr("শুধু অনুমোদিত ব্যবসায়িক লিড। CSV খসড়া এই স্ক্রিনে পর্যালোচনা করুন; সার্ভারে আপলোড বা লিড তৈরি হয় না।", "Authorized business leads only. Review a CSV draft on this screen; no upload or CRM lead creation occurs."), color = Muted)
+                    Text(tr("ম্যানেজারের অনুমোদিত ব্যবসায়িক লিডের খসড়া। সার্ভারে আপলোড বা লিড তৈরি হয় না।", "Manager-only authorized business lead drafts. No upload or CRM lead creation occurs."), color = Muted)
+                    if (!manager) Text(tr("লিড সংগ্রহ ও বণ্টনের জন্য ম্যানেজারের সাথে যোগাযোগ করুন।", "Ask your manager about lead intake and assignment."), color = Muted)
                     SyncLine(model.leadsSync, model.leads.isNotEmpty(), model::refresh)
-                    Row { Checkbox(checked = consent, enabled = !busy && authorized, onCheckedChange = { consent = it; if (!it) { preview = null; allocations = emptyList(); staff = ""; error = false } }); Text(tr("এই ফাইল ব্যবহারের অনুমতি আছে", "I am authorized to use this file"), modifier = Modifier.padding(top = 12.dp)) }
+                    Row { Checkbox(checked = consent, enabled = !busy && authorized, onCheckedChange = { consent = it; if (!it) { preview = null; allocations = emptyList(); staff = ""; error = false; manualOpen = false; manualName = ""; manualPhone = ""; manualSource = ""; manualError = false } }); Text(tr("এই ব্যবসায়িক তথ্য ব্যবহারের অনুমতি আছে", "I am authorized to use this business information"), modifier = Modifier.padding(top = 12.dp)) }
                     Button(onClick = { picker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }, enabled = authorized && consent && !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("CSV নির্বাচন করুন", "Choose CSV")) }
                     Text("name,phone,source  ·  UTF-8  ·  1,000 rows max", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { manualOpen = !manualOpen }, enabled = authorized && consent && !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("একটি লিড খসড়া যোগ করুন", "Add a lead draft")) }
+                    if (manualOpen && authorized && consent) {
+                        OutlinedTextField(manualName, { manualName = it.take(100); manualError = false }, label = { Text(tr("নাম", "Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(manualPhone, { manualPhone = it.take(40); manualError = false }, label = { Text(tr("ফোন", "Phone")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(manualSource, { manualSource = it.take(100); manualError = false }, label = { Text(tr("উৎস", "Source")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Button(enabled = !busy && manualName.isNotBlank() && manualPhone.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+                            val row = validatedLeadDraft(manualName, manualPhone, manualSource.ifBlank { "Manual" })
+                            val next = row?.let { appendLeadDraft(preview, it, model.leads.map { lead -> lead.phone }.toSet()) }
+                            if (next == null) manualError = true else {
+                                preview = next; allocations = emptyList(); manualName = ""; manualPhone = ""; manualSource = ""; manualError = false
+                            }
+                        }) { Text(tr("খসড়ায় যোগ করুন", "Add to review")) }
+                        if (manualError) Text(tr("ভুল তথ্য, ডুপ্লিকেট অথবা খসড়ার সীমা পূর্ণ।", "Invalid data, duplicate or draft limit reached."), color = Danger)
+                    }
                     Text(tr("PDF, Excel ও ছবি: পরবর্তী parser integration প্রয়োজন।", "PDF, Excel and images require separate parser integration."), color = Muted)
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (error) Text(tr("ফাইল পড়া যায়নি। UTF-8 CSV, সঠিক header ও সীমা যাচাই করুন।", "Could not read file. Check UTF-8 CSV, required headers and limits."), color = Danger)
@@ -67,7 +93,7 @@ fun CentralInboxScreen(model: AppModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SectionTitle(tr("পর্যালোচনা", "Review"))
                         Text(tr("গ্রহণযোগ্য: ${result.rows.size} · ভুল: ${result.invalid} · ডুপ্লিকেট: ${result.duplicates}", "Valid: ${result.rows.size} · Invalid: ${result.invalid} · Duplicate: ${result.duplicates}"))
-                        Text(tr("ডুপ্লিকেট পরীক্ষা শুধু এই ফাইল ও আপনার দৃশ্যমান লিডের বিরুদ্ধে।", "Deduplication covers this file and your visible leads only."), color = Muted)
+                        Text(tr("ডুপ্লিকেট পরীক্ষা শুধু বর্তমান খসড়া ও দৃশ্যমান লিডের বিরুদ্ধে।", "Deduplication covers this draft and visible leads only."), color = Muted)
                         OutlinedButton(onClick = { preview = null; allocations = emptyList(); staff = "" }, modifier = Modifier.fillMaxWidth()) { Text(tr("খসড়া মুছুন", "Clear draft")) }
                     }
                 }

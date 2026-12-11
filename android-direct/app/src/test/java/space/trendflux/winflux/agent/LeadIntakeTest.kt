@@ -23,6 +23,20 @@ class LeadIntakeTest {
     @Test(expected=IllegalArgumentException::class) fun rejectsTooLarge() {
         previewLeadCsv("x".repeat(524289).reader())
     }
+    @Test fun manualAndCsvUseSharedValidation() {
+        assertEquals(LeadImportRow("A", "+8801712345678", "Manual"), validatedLeadDraft(" A ", "01712345678", " Manual "))
+        assertNull(validatedLeadDraft("A", "123", "Manual"))
+        assertNull(validatedLeadDraft("A\nB", "01712345678", "Manual"))
+    }
+    @Test fun manualDraftRejectsDuplicatesAndDoesNotMutatePrior() {
+        val row = LeadImportRow("A", "01712345678", "Manual")
+        val prior = LeadImportPreview(emptyList(), 0, 0)
+        assertNull(appendLeadDraft(prior, row, setOf("+8801712345678")))
+        val next = appendLeadDraft(prior, row, emptySet())!!
+        assertEquals(1, next.rows.size)
+        assertTrue(prior.rows.isEmpty())
+        assertNull(appendLeadDraft(next, row, emptySet()))
+    }
     @Test fun equalDraftIsDeterministic() {
         assertEquals(listOf(AllocationPreview("A", 3), AllocationPreview("B", 2)), previewAllocation(5, listOf("B","A","A")))
     }
