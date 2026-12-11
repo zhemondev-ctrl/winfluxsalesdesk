@@ -62,20 +62,20 @@ fun CompanyCallDetectionSettings(model: AppModel) {
     var denied by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
-        model.setAutoCallDetection(granted)
+        model.changeAutoCallDetection(granted)
     }
     LaunchedEffect(foreground) {
-        if (foreground && !permitted(context)) model.setAutoCallDetection(false)
+        if (foreground && !permitted(context)) model.changeAutoCallDetection(false)
     }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("কোম্পানি ফোন: কল শনাক্তকরণ", "Company phone: call detection"))
             Text(tr("সক্রিয় করলে এই সেশনে CRM থেকে ডায়াল করা বর্তমান লিডের সাম্প্রতিক কল লগ অ্যাপে ফেরার পর খোঁজা হবে। কোনো অডিও, সম্পূর্ণ ফোন ইতিহাস বা ব্যাকগ্রাউন্ড সংগ্রহ নয়। রিপোর্ট পাঠানোর আগে আপনি তথ্য বাছাই করবেন।", "When enabled for this session, the app checks recent matching call metadata for the current CRM-dialled lead when you return. No audio, full phone history, or background collection. You select evidence before submitting a report."), color = Muted)
             if (model.autoCallDetection) {
-                OutlinedButton(onClick = { model.setAutoCallDetection(false) }) { Text(tr("শনাক্তকরণ বন্ধ করুন", "Turn detection off")) }
+                OutlinedButton(onClick = { model.changeAutoCallDetection(false) }) { Text(tr("শনাক্তকরণ বন্ধ করুন", "Turn detection off")) }
             } else {
                 Button(onClick = {
-                    if (permitted(context)) { denied = false; model.setAutoCallDetection(true) }
+                    if (permitted(context)) { denied = false; model.changeAutoCallDetection(true) }
                     else permission.launch(Manifest.permission.READ_CALL_LOG)
                 }) { Text(tr("শনাক্তকরণ চালু করুন", "Enable detection")) }
             }

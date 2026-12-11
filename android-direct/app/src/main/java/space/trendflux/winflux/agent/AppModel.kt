@@ -68,7 +68,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var brief by mutableStateOf<BriefState>(BriefState.None); private set
     // Set when the agent opened the dialler from a lead, only to remind them to report.
     var autoCallDetection by mutableStateOf(false); private set
-    fun setAutoCallDetection(enabled: Boolean) { if (phase == Phase.READY) autoCallDetection = enabled }
+    fun changeAutoCallDetection(enabled: Boolean) { if (phase == Phase.READY) autoCallDetection = enabled }
     var dialledLeadId by mutableStateOf<String?>(null); private set
     var dialledAt by mutableStateOf<Instant?>(null); private set
 

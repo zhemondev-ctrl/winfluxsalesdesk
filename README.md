@@ -26,3 +26,6 @@ Added explicit aggregate-only daily report CSV export using Android document pic
 
 ## 3.0.13 company phone detection
 Explicit session opt-in in Calls; when the app is resumed, recent CRM-dialled lead metadata is checked with the already-granted Android call-log permission, bounded retries, a 30-minute automatic window, and manual fallback. Review/select before reporting; no new permissions, background monitoring, audio recording or full-history sync. Android hard-restricted permission eligibility and live company handset validation remain deployment gates.
+
+### 3.0.13 build correction
+Fixed the Kotlin/JVM setter collision (autoCallDetection property vs explicit setter) reported by Actions run 48771010840. New build must pass before release. No permission or scope expansion.
