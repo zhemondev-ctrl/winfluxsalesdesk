@@ -34,4 +34,23 @@ class FreshApiTest {
         assertEquals("true",api.rpc(FreshSession("token","user"),"wf_create_lead",JSONObject()))
     }
     @Test(expected=FreshError::class) fun refusedAuth(){FreshApi(Transport{_,_,_,_->HttpResponse(401,"{}")},"https://test.invalid","public").signIn("a@example.invalid","test")}
+
+    @Test fun teamUsesManagerScopedRpc(){
+        val organization="11111111-2222-3333-4444-555555555555"
+        val agent="22222222-3333-4444-5555-666666666666"
+        val api=FreshApi(Transport{method,url,h,body->
+            assertEquals("POST",method)
+            assertEquals("https://test.invalid/rest/v1/rpc/wf_team",url)
+            assertEquals("Bearer token",h["Authorization"])
+            assertEquals(organization,JSONObject(body!!).getString("p_org"))
+            HttpResponse(200,org.json.JSONArray().put(JSONObject().put("user_id",agent).put("display_name","Test Agent")).toString())
+        },"https://test.invalid","public")
+        assertEquals(listOf(FreshAgent(agent,"Test Agent")),api.team(FreshSession("token",agent),FreshMember(organization,"manager")))
+    }
+    @Test fun agentCannotRequestManagerTeam(){
+        val organization="11111111-2222-3333-4444-555555555555"
+        val api=FreshApi(Transport{_,_,_,_->throw AssertionError("Unexpected network call")},"https://test.invalid","public")
+        try { api.team(FreshSession("token",organization),FreshMember(organization,"agent")); fail("Expected refusal") }
+        catch(e:FreshError){ assertEquals(403,e.status) }
+    }
 }
