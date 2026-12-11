@@ -14,7 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -99,7 +99,7 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
         Text(if(manager)"MANAGER / WORKSPACE" else "AGENT / WORKSPACE",color=FreshGold,style=MaterialTheme.typography.labelSmall)
         Text(if(manager)"Manager Command" else "Agent Workspace",color=Color.White,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
         Row{TextButton(enabled=!busy,onClick={execute()}){Text("Refresh",color=Color.White)};TextButton(enabled=!busy,onClick=exit){Text("Sign out",color=Color.White)}}
-    }},bottomBar={NavigationBar(containerColor=Color.White){tabs.forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(when(t){"Command"->Icons.Filled.Home;"Inbox","Leads"->Icons.AutoMirrored.Filled.List;"Review","Tasks"->Icons.Filled.CheckCircle;else->Icons.Filled.MoreHoriz},contentDescription=null)},label={Text(t)},colors=NavigationBarItemDefaults.colors(indicatorColor=FreshChampagne))}}}){padding->
+    }},bottomBar={NavigationBar(containerColor=Color.White){tabs.forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(when(t){"Command"->Icons.Filled.Home;"Inbox","Leads"->Icons.AutoMirrored.Filled.List;"Review","Tasks"->Icons.Filled.CheckCircle;else->Icons.Filled.MoreVert},contentDescription=null)},label={Text(t)},colors=NavigationBarItemDefaults.colors(indicatorColor=FreshChampagne))}}}){padding->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
             if(error.isNotBlank())item{Text(error,color=Danger)}
