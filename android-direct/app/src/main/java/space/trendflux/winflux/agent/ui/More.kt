@@ -20,6 +20,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,11 +42,20 @@ import space.trendflux.winflux.agent.resultLabel
 import space.trendflux.winflux.agent.stageLabel
 import space.trendflux.winflux.agent.submittedCallStats
 import java.time.Instant
+import java.time.ZoneId
+import space.trendflux.winflux.agent.ReportFilters
+import space.trendflux.winflux.agent.ReportOutcome
+import space.trendflux.winflux.agent.filterReports
+import space.trendflux.winflux.agent.reportVolume
 
 @Composable
 fun CallsScreen(model: AppModel) {
     val bn = LocalBengali.current
     val onCall = model.callMark?.onCall == true
+    var days by remember { mutableStateOf(7) }
+    var outcome by remember { mutableStateOf(ReportOutcome.ALL) }
+    var query by remember { mutableStateOf("") }
+    val filtered = filterReports(model.recent, ReportFilters(days, outcome, query), Instant.now(), ZoneId.systemDefault())
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Panel {
@@ -66,7 +78,35 @@ fun CallsScreen(model: AppModel) {
         if (model.recent.isEmpty() && model.recentSync is Sync.Done) item {
             EmptyNote(tr("এখনও কোনো রিপোর্ট নেই", "No reports yet"), tr("কোনো লিড খুলে “রিপোর্ট দিন” চাপলে তা এখানে দেখাবে।", "Open a lead and tap “Report”; it will show here."))
         }
-        items(model.recent, key = { it.id }) { contact -> ContactRow(contact, showLead = true, onOpen = { model.open(contact.leadId) }) }
+        item {
+            Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("রিপোর্ট ফিল্টার", "Report filters"), style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it.take(100) },
+                        label = { Text(tr("লিডের নাম", "Lead name")) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 3, 7).forEach { count ->
+                            FilterChip(selected = days == count, onClick = { days = count },
+                                label = { Text(tr("$count দিন", "$count d")) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(ReportOutcome.ALL to tr("সব", "All"),
+                            ReportOutcome.CONNECTED to tr("সংযুক্ত", "Connected"),
+                            ReportOutcome.OTHER to tr("অন্যান্য", "Other")).forEach { (value, label) ->
+                            FilterChip(selected = outcome == value, onClick = { outcome = value }, label = { Text(label) })
+                        }
+                    }
+                    Text(tr("মিল: ${filtered.size}", "Matches: ${filtered.size}"), color = Muted)
+                    Text(tr("স্থানীয় তারিখ অনুযায়ী; শুধু জমা দেওয়া রিপোর্ট।", "Local calendar dates; submitted reports only."), color = Muted)
+                    if (model.recent.isNotEmpty() && filtered.isEmpty()) Text(tr("কোনো মিল নেই", "No matching reports"))
+                }
+            }
+        }
+        items(filtered, key = { it.id }) { contact -> ContactRow(contact, showLead = true, onOpen = { model.open(contact.leadId) }) }
     }
 }
 
@@ -77,7 +117,10 @@ fun IntelligenceScreen(model: AppModel) {
     val contacts = model.recent
     val reached = contacts.count { it.result == "connected" }
     val moved = contacts.count { it.progressed }
-    val submitted = submittedCallStats(contacts, Instant.now())
+    val now = Instant.now()
+    val submitted = submittedCallStats(contacts, now)
+    val volume = reportVolume(contacts, now, ZoneId.systemDefault())
+    val peak = (volume.maxOfOrNull { it.count } ?: 0).coerceAtLeast(1)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SectionTitle(tr("গত ৭ দিনে আমার কাজ", "My work in the last 7 days")) }
         item { SyncLine(model.recentSync, contacts.isNotEmpty(), model::refresh) }
@@ -112,6 +155,21 @@ fun IntelligenceScreen(model: AppModel) {
                     }
                     Text(tr("মোট সময়: ${submitted.seconds} সেকেন্ড", "Total duration: ${submitted.seconds} seconds"), fontWeight = FontWeight.Medium)
                     Text(tr("গত ৭ দিনের সংরক্ষিত রিপোর্টের নির্বাচিত কল তথ্য। একই তথ্য একবার গোনা হয়। নোট সম্পাদনাযোগ্য; সার্ভার যাচাই করেনি। তালিকা অসম্পূর্ণ হতে পারে।", "Selected call metadata from saved reports in the last seven days, counted once per matching entry. Notes are editable and not server verified. Coverage may be incomplete."), color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("দৈনিক রিপোর্ট — গত ৭ দিন", "Daily report volume — last 7 days"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    volume.forEach { day ->
+                        Row {
+                            Text(day.date.toString(), Modifier.weight(1f))
+                            Text(numberLabel(day.count, bn), fontWeight = FontWeight.SemiBold)
+                        }
+                        LinearProgressIndicator(progress = { day.count.toFloat() / peak }, modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(tr("জমা দেওয়া রিপোর্ট; লাইভ কল সংখ্যা নয়।", "Saved reports, not live call counts."), color = Muted)
                 }
             }
         }
@@ -189,6 +247,6 @@ fun ProfileScreen(model: AppModel) {
         Button(onClick = model::signOut, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-out"), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)) {
             Text(tr("সাইন আউট", "Sign out"), fontWeight = FontWeight.SemiBold)
         }
-        Text("WinFlux 3.0.7", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Text("WinFlux 3.0.11", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }

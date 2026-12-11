@@ -10,8 +10,8 @@ android {
         applicationId = "space.trendflux.winflux.agent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.0.10"
+        versionCode = 41
+        versionName = "3.0.11"
     }
     // The company signing key, when the build is given one (GitHub secrets; never in the repo).
     // With the same key every build installs over the last; without it the build tools make a
