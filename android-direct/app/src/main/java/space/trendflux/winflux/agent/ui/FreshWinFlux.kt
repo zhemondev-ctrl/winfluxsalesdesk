@@ -1,0 +1,159 @@
+package space.trendflux.winflux.agent.ui
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import space.trendflux.winflux.agent.*
+import java.time.Instant
+import java.util.UUID
+private fun obj(vararg p:Pair<String,Any?>)=JSONObject().apply{p.forEach{(k,v)->put(k,v?:JSONObject.NULL)}}
+private fun id()=UUID.randomUUID().toString()
+private fun failure(e:Exception)=when(e){
+    is FreshError->when(e.status){401->"Sign in again.";403->"Access denied.";else->if(e.code=="23505")"Duplicate record." else if(e.code=="40001")"Record changed. Refresh." else "Request rejected. Check inputs."}
+    is java.io.IOException->"Connection unavailable."
+    else->"Unable to complete request."
+}
+@Composable
+fun FreshWinFlux(){
+    val api=remember{FreshApi()};val scope=rememberCoroutineScope()
+    var s by remember{mutableStateOf<FreshSession?>(null)}
+    var m by remember{mutableStateOf<FreshMember?>(null)}
+    var members by remember{mutableStateOf<List<FreshMember>>(emptyList())}
+    var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
+    fun logout(){val prior=s;s=null;m=null;members=emptyList();password="";error="";if(prior!=null)scope.launch{try{withContext(Dispatchers.IO){api.logout(prior)}}catch(e:CancellationException){throw e}catch(_:Exception){}}}
+    MaterialTheme(colorScheme=WinFluxColors.copy(primary=Ink,onPrimary=Color.White)){
+        Surface(Modifier.fillMaxSize(),color=Cream){
+            val active=s;val member=m
+            if(active!=null&&member!=null)key(active.userId,member.org,member.role){Workspace(api,active,member,::logout)}
+            else LazyColumn(Modifier.fillMaxSize().imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                item{Text("WINSTONE PROPERTIES LTD.",color=Ink,fontWeight=FontWeight.Bold);Text("WinFlux Sales Desk",style=MaterialTheme.typography.headlineMedium)}
+                if(error.isNotBlank())item{Text(error,color=Danger)}
+                if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+                if(active==null)item{
+                    Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        OutlinedTextField(email,{email=it.take(254)},label={Text("Work email")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                        Button(enabled=!busy&&email.contains("@")&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
+                            val entered=password;val address=email;password="";busy=true;error=""
+                            scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to api.members(a)};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
+                        }){Text("Sign in")}
+                        Text("Company-provisioned account required.",color=Muted)
+                    }
+                }else{if(members.isEmpty())item{Text("No active employee membership. Contact administrator.")};items(members){v->Button(onClick={m=v},modifier=Modifier.fillMaxWidth()){Text(v.role+" · "+v.org.take(8))}};item{TextButton(onClick=::logout){Text("Sign out")}}}
+            }
+        }
+    }
+}
+@Composable
+private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
+    val scope=rememberCoroutineScope();val context=LocalContext.current;val manager=m.role=="manager"
+    var data by remember{mutableStateOf<FreshData?>(null)}
+    var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var tab by remember{mutableStateOf("Command")}
+    var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var source by remember{mutableStateOf("")};var consent by remember{mutableStateOf(false)}
+    var leadId by remember{mutableStateOf("")};var owner by remember{mutableStateOf("")};var due by remember{mutableStateOf("")};var kind by remember{mutableStateOf("follow_up")}
+    var taskId by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};var outcome by remember{mutableStateOf("other")};var next by remember{mutableStateOf("")}
+    val speech=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){r->if(r.resultCode==android.app.Activity.RESULT_OK){note=(note+" "+r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()).trim().take(4000)}}
+    fun execute(action:()->Unit={},done:()->Unit={}){
+        if(busy)return;busy=true;error=""
+        scope.launch{try{withContext(Dispatchers.IO){action()};done();data=withContext(Dispatchers.IO){api.load(s,m)}}catch(e:CancellationException){throw e}catch(e:Exception){data=null;error=failure(e)}finally{busy=false}}
+    }
+    fun write(rpc:String,b:JSONObject,done:()->Unit={})=execute({api.rpc(s,rpc,b)},done)
+    LaunchedEffect(Unit){execute()}
+    val d=data;val lead=d?.leads?.firstOrNull{it.optString("id")==leadId};val task=d?.tasks?.firstOrNull{it.optString("id")==taskId}
+    val dueAt=runCatching{Instant.parse(due)}.getOrNull();val nextAt=runCatching{Instant.parse(next)}.getOrNull()
+    val tabs=if(manager)listOf("Command","Inbox","Review","More")else listOf("Command","Leads","Tasks","More")
+    Scaffold(containerColor=Cream,topBar={Column(Modifier.fillMaxWidth().background(Ink).padding(18.dp)){
+        Text(if(manager)"MANAGER / WORKSPACE" else "AGENT / WORKSPACE",color=Emerald,style=MaterialTheme.typography.labelSmall)
+        Text(if(manager)"Manager Command" else "Agent Workspace",color=Color.White,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        Row{TextButton(enabled=!busy,onClick={execute()}){Text("Refresh",color=Color.White)};TextButton(enabled=!busy,onClick=exit){Text("Sign out",color=Color.White)}}
+    }},bottomBar={NavigationBar(containerColor=Color.White){tabs.forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Text(t.take(1))},label={Text(t)},colors=NavigationBarItemDefaults.colors(indicatorColor=Lime))}}}){padding->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+            if(error.isNotBlank())item{Text(error,color=Danger)}
+            if(d==null)item{Text(if(busy)"Loading…" else "Workspace unavailable. Refresh to retry.")}
+            if(d!=null)when(tab){
+                "Command"->{
+                    item{Surface(color=Ink,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text("VISIBLE WORK · LIVE",color=Emerald);Text("${d.tasks.count{it.optString("status")!="completed"}} open tasks",color=Color.White,style=MaterialTheme.typography.headlineSmall);Text("${d.tasks.count{it.optString("status")=="submitted"}} reviews · ${d.leads.size} leads",color=Color.White)}}}
+                    item{SectionTitle("Priority actions")}
+                    item{Panel(onClick={tab=if(manager)"Inbox"else "Leads"}){Column{Text(if(manager)"Central lead inbox"else "My leads",fontWeight=FontWeight.Bold);Text("Authorized records",color=Muted)}}}
+                    item{Panel(onClick={tab=if(manager)"Inbox"else "Tasks"}){Column{Text(if(manager)"Assignment board"else "My tasks",fontWeight=FontWeight.Bold);Text("Lead and task workflow",color=Muted)}}}
+                    item{Panel(onClick={tab=if(manager)"Review"else "Tasks"}){Column{Text("Work review",fontWeight=FontWeight.Bold);Text("Reviewed reports",color=Muted)}}}
+                    item{Button(onClick={tab="More"},modifier=Modifier.fillMaxWidth()){Text("Open operations")};Text("Counts cover up to 100 visible records per table.",color=Muted)}
+                }
+                "Inbox","Leads"->{
+                    if(manager)item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        SectionTitle("Create lead")
+                        OutlinedTextField(name,{name=it.take(150)},label={Text("Name")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(phone,{phone=it.take(30)},label={Text("Phone")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(source,{source=it.take(100)},label={Text("Source")},modifier=Modifier.fillMaxWidth())
+                        Row{Checkbox(consent,{consent=it});Text("Contact permission confirmed",Modifier.padding(top=12.dp))}
+                        Button(enabled=!busy&&name.isNotBlank()&&normalizedBusinessPhone(phone)!=null&&source.isNotBlank(),onClick={write("wf_create_lead",obj("p_org" to m.org,"p_id" to id(),"p_name" to name.trim(),"p_phone" to normalizedBusinessPhone(phone),"p_source" to source.trim(),"p_contact_permitted" to consent)){name="";phone="";source="";consent=false}}){Text("Save lead")}
+                    }}}
+                    if(d.leads.isEmpty())item{Text("No visible leads.",color=Muted)}
+                    items(d.leads,key={it.getString("id")}){v->Panel{Column{
+                        Text(v.optString("name"),fontWeight=FontWeight.Bold);Text(v.optString("stage"),color=Muted)
+                        if(manager)TextButton(enabled=!busy,onClick={leadId=v.getString("id");owner="";due=""}){Text("Select for assignment")}
+                        else if(v.optBoolean("contact_permitted")&&v.optString("stage") !in setOf("closed","lost"))Button(enabled=!busy,onClick={try{context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",v.getString("phone"),null)))}catch(_:Exception){error="Dialer unavailable."}}){Text("Open dialer")}
+                    }}}
+                    if(manager&&lead!=null)item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        SectionTitle("Assign: "+lead.optString("name"))
+                        OutlinedTextField(owner,{owner=it.take(36)},label={Text("Active agent UUID")},modifier=Modifier.fillMaxWidth())
+                        listOf("contact","follow_up","visit","proposal","training","sale_review").forEach{k->Row{RadioButton(kind==k,{kind=k});Text(k,Modifier.padding(top=12.dp))}}
+                        OutlinedTextField(due,{due=it.take(35)},label={Text("Due time · UTC ISO-8601")},placeholder={Text("2026-12-12T09:00:00Z")},modifier=Modifier.fillMaxWidth())
+                        Button(enabled=!busy&&runCatching{UUID.fromString(owner);true}.getOrDefault(false)&&dueAt?.isAfter(Instant.now())==true,onClick={write("wf_assign_task",obj("p_org" to m.org,"p_lead" to lead.getString("id"),"p_task" to id(),"p_owner" to owner,"p_kind" to kind,"p_due" to dueAt.toString(),"p_version" to lead.getLong("version"))){leadId="";owner="";due=""}}){Text("Assign task")}
+                    }}}
+                }
+                "Review","Tasks"->{
+                    val queue=if(manager)d.tasks.filter{it.optString("status")=="submitted"}else d.tasks
+                    if(queue.isEmpty())item{Text("No tasks in this queue.",color=Muted)}
+                    items(queue,key={it.getString("id")}){v->
+                        val status=v.optString("status")
+                        Panel{Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
+                            Text(v.optString("kind")+" · "+status,fontWeight=FontWeight.Bold)
+                            Text(d.leads.firstOrNull{it.optString("id")==v.optString("lead_id")}?.optString("name")?:"Lead",color=Muted)
+                            Text(v.optString("due_at"),color=Muted)
+                            if(manager){
+                                val reports=d.reports.filter{it.optString("task_id")==v.optString("id")}
+                                reports.forEach{Text(it.optString("reviewed_note"));Text(it.optString("outcome"),color=Muted)}
+                                if(reports.isNotEmpty())Row{listOf("completed","revision").forEach{state->TextButton(enabled=!busy,onClick={write("wf_transition_task",obj("p_org" to m.org,"p_task" to v.getString("id"),"p_version" to v.getLong("version"),"p_status" to state))}){Text(if(state=="completed")"Approve"else "Revise")}}}
+                            }else if(status in setOf("assigned","revision"))Button(enabled=!busy,onClick={write("wf_transition_task",obj("p_org" to m.org,"p_task" to v.getString("id"),"p_version" to v.getLong("version"),"p_status" to "accepted"))}){Text("Accept")}
+                            else if(status=="accepted")TextButton(enabled=!busy,onClick={taskId=v.getString("id");note="";next=""}){Text("Write report")}
+                        }}
+                    }
+                    if(!manager&&task!=null&&task.optString("status")=="accepted")item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        SectionTitle("Reviewed report")
+                        OutlinedTextField(note,{note=it.take(4000)},label={Text("After-call note")},minLines=3,modifier=Modifier.fillMaxWidth())
+                        OutlinedButton(enabled=!busy,onClick={try{speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))}catch(_:Exception){error="Speech service unavailable."}}){Text("Dictate own note")}
+                        Text("Review the transcription. Device speech service may process audio.",color=Muted)
+                        listOf("connected","not_reached","follow_up","declined","other").forEach{o->Row{RadioButton(outcome==o,{outcome=o});Text(o,Modifier.padding(top=12.dp))}}
+                        if(outcome=="follow_up")OutlinedTextField(next,{next=it.take(35)},label={Text("Next action · UTC ISO-8601")},modifier=Modifier.fillMaxWidth())
+                        Button(enabled=!busy&&note.isNotBlank()&&(outcome!="follow_up"||nextAt?.isAfter(Instant.now())==true),onClick={write("wf_submit_report",obj("p_org" to m.org,"p_task" to task.getString("id"),"p_report" to id(),"p_version" to task.getLong("version"),"p_note" to note.trim(),"p_outcome" to outcome,"p_next" to if(outcome=="follow_up")nextAt.toString()else null)){taskId="";note="";next=""}}){Text("Submit report")}
+                    }}}
+                }
+                else->{
+                    item{SectionTitle("Property inventory")}
+                    if(d.properties.isEmpty())item{Text("No property records.",color=Muted)}
+                    items(d.properties,key={it.getString("id")}){v->Panel{Column{Text(v.optString("title"),fontWeight=FontWeight.Bold);Text(v.optString("area")+" · BDT "+v.optString("asking_bdt"));Text(v.optString("status"),color=Muted)}}}
+                    if(manager){item{SectionTitle("CRM audit")};if(d.audit.isEmpty())item{Text("No audit events.",color=Muted)};items(d.audit,key={it.getString("id")}){v->Panel{Column{Text(v.optString("action"));Text(v.optString("created_at"),color=Muted)}}}}
+                }
+            }
+        }
+    }
+}

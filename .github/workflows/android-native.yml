@@ -55,14 +55,13 @@ jobs:
           cd native
           "$BT/apksigner" verify --verbose --print-certs "WinFlux-$VERSION.apk" | tee SIGNATURE.txt
           "$BT/aapt2" dump permissions "WinFlux-$VERSION.apk" | tee PERMISSIONS.txt
-          # The app may use internet and optional foreground lead call-log review only.
+          # The app may use internet only.
           # No phone state, contacts, microphone, location or storage. (The receiver is added by
           # the Android libraries and guards the app's own broadcasts.)
-          if grep "uses-permission" PERMISSIONS.txt | grep -v "android.permission.INTERNET" | grep -v "android.permission.READ_CALL_LOG" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+          if grep "uses-permission" PERMISSIONS.txt | grep -v "android.permission.INTERNET" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
             echo "Unexpected permission requested" >&2; exit 1
           fi
           grep -q "android.permission.INTERNET" PERMISSIONS.txt
-          grep -q "android.permission.READ_CALL_LOG" PERMISSIONS.txt
           sha256sum "WinFlux-$VERSION.apk" | tee SHA256SUMS
           {
             echo "### WinFlux Android $VERSION"

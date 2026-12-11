@@ -1,0 +1,5 @@
+# WinFlux 4.0.0 fresh native rebuild
+
+Canonical project: mrenouavnsftksxoljvq. Launches FreshWinFlux with Supabase password sign-in and authenticated wf_* REST/RPC. Manager: lead creation, assignment using agent UUID, review, property and audit read. Agent: leads, user-initiated system dialer, tasks, reviewed dictation and reporting. Existing legacy sources retained but not launched. No READ_CALL_LOG permission. Only publishable key, no admin key. Session in memory; sign in after process restart or expiry. Read limit 100 rows per table. UTC timestamp input, English UI, no public sign-up. Requires admin-provisioned Auth users and wf_members. No real users or CRM records created.
+
+Remaining: Employee ID/PIN provisioning contract, agent directory/date picker, bulk import commit, AI summary, automation delivery, property writes, deal verification, marketing and client portal, bilingual parity, real device test and production signing. Figma reference: https://www.figma.com/design/k9D4UxwaateMILOD4ZVLgl?node-id=3-89 . Build success is not deployment evidence.

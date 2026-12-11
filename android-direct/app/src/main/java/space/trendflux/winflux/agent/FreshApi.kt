@@ -1,0 +1,38 @@
+package space.trendflux.winflux.agent
+import org.json.JSONObject
+import org.json.JSONArray
+import java.util.UUID
+
+class FreshError(val status:Int,val code:String=""):Exception("Request rejected")
+data class FreshSession(val token:String,val userId:String)
+data class FreshMember(val org:String,val role:String)
+data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>)
+class FreshApi(private val transport:Transport=UrlTransport(),private val base:String=Config.DATA_URL,private val key:String=Config.PUBLIC_KEY) {
+    private fun request(path:String,s:FreshSession?=null,body:JSONObject?=null):String {
+        val h=mutableMapOf("apikey" to key)
+        s?.let{h["Authorization"]="Bearer "+it.token}
+        val r=transport.send(if(body==null)"GET" else "POST",base+path,h,body?.toString())
+        if(r.status !in 200..299)throw FreshError(r.status,runCatching{JSONObject(r.body).optString("code")}.getOrDefault(""))
+        return r.body
+    }
+    fun signIn(email:String,password:String):FreshSession{
+        val j=JSONObject(request("/auth/v1/token?grant_type=password",body=JSONObject().put("email",email.trim()).put("password",password)))
+        val user=j.getJSONObject("user").getString("id");UUID.fromString(user)
+        val token=j.getString("access_token");require(token.isNotBlank())
+        return FreshSession(token,user)
+    }
+    fun logout(s:FreshSession){request("/auth/v1/logout?scope=local",s,JSONObject())}
+    private fun rows(s:FreshSession,path:String):List<JSONObject>{
+        val a=JSONArray(request("/rest/v1/"+path,s));return (0 until a.length()).map{a.getJSONObject(it)}
+    }
+    fun members(s:FreshSession)=rows(s,"wf_members?select=org_id,role&user_id=eq."+UUID.fromString(s.userId)+"&active=eq.true&limit=100").map{FreshMember(it.getString("org_id"),it.getString("role"))}.filter{it.role in setOf("manager","agent")}
+    fun load(s:FreshSession,m:FreshMember):FreshData{
+        val org=UUID.fromString(m.org);if(m !in members(s))throw FreshError(403)
+        fun read(t:String,order:String="created_at.desc")=rows(s,"$t?org_id=eq.$org&select=*&order=$order&limit=100")
+        return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList())
+    }
+    fun rpc(s:FreshSession,name:String,body:JSONObject):String{
+        require(name in setOf("wf_create_lead","wf_assign_task","wf_transition_task","wf_submit_report"))
+        return request("/rest/v1/rpc/"+name,s,body)
+    }
+}

@@ -1,16 +1,13 @@
 package space.trendflux.winflux.agent
-
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.viewmodel.compose.viewModel
-import space.trendflux.winflux.agent.ui.WinFluxApp
-
-class MainActivity : ComponentActivity() {
+import space.trendflux.winflux.agent.ui.FreshWinFlux
+class MainActivity: ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent { WinFluxApp(viewModel<AppModel>()) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContent { FreshWinFlux() }
     }
 }

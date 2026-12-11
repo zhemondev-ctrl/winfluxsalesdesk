@@ -6,7 +6,7 @@ import sys
 import tomllib
 import unittest
 
-AUTHORIZED = "jiltgrsdszzmnmfylkxe"
+AUTHORIZED = "mrenouavnsftksxoljvq"
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "android-direct/app/src/main/java/space/trendflux/winflux/agent/Config.kt"
 

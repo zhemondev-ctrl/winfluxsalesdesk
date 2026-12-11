@@ -62,8 +62,8 @@ jobs:
           ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/SIGNATURE.txt)"
           [[ "${ACTUAL,,}" == "${EXPECTED_CERT,,}" ]]
           "$BT/aapt2" dump permissions release/WinFlux-company.apk | tee release/PERMISSIONS.txt
-          if grep "uses-permission" release/PERMISSIONS.txt | grep -vE "android.permission.(INTERNET|READ_CALL_LOG)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then exit 1; fi
-          grep -q "android.permission.READ_CALL_LOG" release/PERMISSIONS.txt
+          if grep "uses-permission" release/PERMISSIONS.txt | grep -vE "android.permission.(INTERNET)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then exit 1; fi
+          grep -q "android.permission.INTERNET" release/PERMISSIONS.txt
           (cd release && sha256sum WinFlux-company.apk > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > release/COMMIT.txt
           printf '%s\n' "$ACCEPTANCE_EVIDENCE" > release/ACCEPTANCE-EVIDENCE.txt
