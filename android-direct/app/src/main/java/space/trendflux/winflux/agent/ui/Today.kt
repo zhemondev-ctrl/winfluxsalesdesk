@@ -34,7 +34,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun TodayScreen(model: AppModel, onAllLeads: () -> Unit) {
+fun TodayScreen(model: AppModel, onAllLeads: () -> Unit, onInbox: () -> Unit = {}, onDialer: () -> Unit = {}, onProperties: () -> Unit = {}, onInsights: () -> Unit = {}) {
     val bn = LocalBengali.current
     val context = LocalContext.current
     val now = Instant.now()
@@ -70,6 +70,21 @@ fun TodayScreen(model: AppModel, onAllLeads: () -> Unit) {
                         Count(numberLabel(today, bn), tr("আজ", "Today"), Modifier.weight(1f))
                         Count(numberLabel(unplanned, bn), tr("পরিকল্পনা নেই", "No plan"), Modifier.weight(1f))
                     }
+                }
+            }
+        }
+        item {
+            Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("সেলস কমান্ড হাব", "Sales Command Hub"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("নির্ধারিত লিড, ফলোআপ এবং প্রপার্টি এক জায়গায়।", "Assigned leads, follow-ups and properties in one workspace."), color = Muted)
+                    Button(onClick = onInbox, modifier = Modifier.fillMaxWidth()) { Text(tr("সেন্ট্রাল লিড ইনবক্স", "Central Lead Inbox")) }
+                    Button(onClick = onDialer, modifier = Modifier.fillMaxWidth()) { Text(tr("বিজনেস ডায়ালার", "Business Dialer")) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onProperties, modifier = Modifier.weight(1f)) { Text(tr("প্রপার্টি", "Properties")) }
+                        TextButton(onClick = onInsights, modifier = Modifier.weight(1f)) { Text(tr("বিশ্লেষণ", "Insights")) }
+                    }
+                    Text(tr("ভয়েস নোট ও AI পরামর্শ: নির্ধারিত লিডের রিপোর্ট খুলুন।", "Voice notes and AI coaching: open an assigned lead report."), color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

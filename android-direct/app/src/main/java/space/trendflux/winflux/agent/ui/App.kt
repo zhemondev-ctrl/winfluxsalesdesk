@@ -241,19 +241,23 @@ fun ChangePinForm(model: AppModel, forced: Boolean, onDone: () -> Unit) {
 private fun Shell(model: AppModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var propertyOpen by rememberSaveable { mutableStateOf(false) }
+    var inboxOpen by rememberSaveable { mutableStateOf(false) }
+    var dialerOpen by rememberSaveable { mutableStateOf(false) }
+    val workspaceOpen = propertyOpen || inboxOpen || dialerOpen
+    fun closeWorkspace() { propertyOpen = false; inboxOpen = false; dialerOpen = false }
     var properties by remember { mutableStateOf<List<space.trendflux.winflux.agent.PropertyDraft>>(emptyList()) }
     val inLead = model.openLeadId != null
     BackHandler(enabled = model.reporting) { model.cancelReport() }
     BackHandler(enabled = inLead && !model.reporting) { model.closeLead() }
-    BackHandler(enabled = !inLead && !propertyOpen && tab != 0) { tab = 0 }
-    BackHandler(enabled = propertyOpen && !inLead && !model.reporting) { propertyOpen = false }
-    val titles = listOf(tr("আজ", "Today"), tr("লিড", "Leads"), tr("কল", "Calls"), tr("ইন্টেলিজেন্স", "Intelligence"), tr("প্রোফাইল", "Profile"))
+    BackHandler(enabled = !inLead && !workspaceOpen && tab != 0) { tab = 0 }
+    BackHandler(enabled = workspaceOpen && !inLead && !model.reporting) { closeWorkspace() }
+    val titles = listOf(tr("হাব", "Hub"), tr("লিড", "Leads"), tr("কল", "Calls"), tr("বিশ্লেষণ", "Insights"), tr("প্রোফাইল", "Profile"))
     val icons = listOf(Icons.Filled.Home, Icons.AutoMirrored.Filled.List, Icons.Filled.Call, Icons.Filled.Star, Icons.Filled.Person)
     Scaffold(
         containerColor = Cream,
         topBar = {
             Row(Modifier.fillMaxWidth().background(Ink).statusBarsPadding().padding(start = 4.dp, end = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (inLead || propertyOpen) IconButton(onClick = { if (model.reporting) model.cancelReport() else if (inLead) model.closeLead() else propertyOpen = false }) {
+                if (inLead || workspaceOpen) IconButton(onClick = { if (model.reporting) model.cancelReport() else if (inLead) model.closeLead() else closeWorkspace() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("ফিরে যান", "Back"), tint = Cream)
                 } else Spacer(Modifier.width(12.dp))
                 Text(
@@ -261,25 +265,27 @@ private fun Shell(model: AppModel) {
                         model.reporting -> tr("কল-পরবর্তী রিপোর্ট", "After-call report")
                         inLead -> tr("লিড", "Lead")
                         propertyOpen -> tr("প্রপার্টি", "Properties")
+                        inboxOpen -> tr("সেন্ট্রাল ইনবক্স", "Central inbox")
+                        dialerOpen -> tr("ডায়ালার", "Dialer")
                         else -> "WinFlux · ${titles[tab]}"
                     },
                     color = Cream, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                 )
-                if (!inLead && !model.reporting && !propertyOpen) TextButton(onClick = { propertyOpen = true }) {
+                if (!inLead && !model.reporting && !workspaceOpen) TextButton(onClick = { propertyOpen = true }) {
                     Text(tr("প্রপার্টি", "Property"), color = Lime)
                 }
-                if (!model.reporting && !propertyOpen) IconButton(onClick = model::refresh) { Icon(Icons.Filled.Refresh, contentDescription = tr("আবার আনুন", "Refresh"), tint = Cream) }
+                if (!model.reporting && !workspaceOpen) IconButton(onClick = model::refresh) { Icon(Icons.Filled.Refresh, contentDescription = tr("আবার আনুন", "Refresh"), tint = Cream) }
             }
         },
         bottomBar = {
-            if (!model.reporting && !propertyOpen) NavigationBar(containerColor = Paper) {
+            if (!model.reporting && !workspaceOpen) NavigationBar(containerColor = Paper) {
                 titles.forEachIndexed { index, title ->
                     NavigationBarItem(
                         selected = tab == index && !inLead,
                         onClick = { model.closeLead(); tab = index },
                         icon = { Icon(icons[index], contentDescription = null) },
                         label = { Text(title, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFD3F4E4), selectedIconColor = Ink, selectedTextColor = Ink, unselectedIconColor = Muted, unselectedTextColor = Muted),
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFF5EBD8), selectedIconColor = Ink, selectedTextColor = Ink, unselectedIconColor = Muted, unselectedTextColor = Muted),
                     )
                 }
             }
@@ -293,7 +299,9 @@ private fun Shell(model: AppModel) {
                     model.reporting -> ReportScreen(model)
                     inLead -> LeadScreen(model)
                     propertyOpen -> PropertyWorkspace(properties, onChange = { properties = it })
-                    tab == 0 -> TodayScreen(model) { tab = 1 }
+                    inboxOpen -> CentralInboxScreen(model)
+                    dialerOpen -> AssignedDialerScreen(model) { closeWorkspace() }
+                    tab == 0 -> TodayScreen(model, onAllLeads = { tab = 1 }, onInbox = { inboxOpen = true }, onDialer = { dialerOpen = true }, onProperties = { propertyOpen = true }, onInsights = { tab = 3 })
                     tab == 1 -> LeadsScreen(model)
                     tab == 2 -> CallsScreen(model)
                     tab == 3 -> IntelligenceScreen(model)

@@ -77,7 +77,9 @@ fun ReportScreen(model: AppModel) {
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         dictatedText(result.data)?.let { heard ->
             // The words land in the note for the agent to read and correct before saving.
-            model.draft = model.draft.copy(summary = (model.draft.summary.trimEnd() + " " + heard).trim())
+            if (model.reporting && model.openLeadId == lead.id && model.save != SaveState.Sending && model.save !is SaveState.Saved) {
+                model.draft = model.draft.copy(summary = (model.draft.summary.trimEnd() + " " + heard).trim().take(2100))
+            }
         }
     }
     val speakPrompt = tr("কী কথা হয়েছে বলুন", "Say what was discussed")
@@ -136,6 +138,8 @@ fun ReportScreen(model: AppModel) {
         }
 
         if (draft.result != null) {
+            Label(tr("ভয়েস ট্রেস ও পর্যালোচনাযোগ্য নোট", "Voice trace & reviewed notes"))
+            Text(tr("কল রেকর্ড নয়: কল শেষে নিজের নোট বলুন বা লিখুন। ফোনের speech service অডিও প্রক্রিয়া করতে পারে। সংরক্ষণের আগে লেখা যাচাই করুন।", "Not a call recording: dictate your own note after the call, or type it. Your device speech service may process audio. Review the text before saving."), color = Muted, style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
                 value = draft.summary, onValueChange = { model.draft = draft.copy(summary = it.take(2100)) }, enabled = !locked,
                 label = { Text(if (draft.result == CallResult.CONNECTED) tr("কী কথা হয়েছে?", "What was discussed?") else tr("নোট", "Note")) },
