@@ -16,7 +16,8 @@ fun employeeLoginAddress(input: String): String? {
 class FreshError(val status:Int,val code:String=""):Exception("Request rejected")
 data class FreshSession(val token:String,val userId:String)
 data class FreshMember(val org:String,val role:String)
-data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>)
+data class FreshAgent(val userId:String,val displayName:String)
+data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>,val team:List<FreshAgent> = emptyList())
 class FreshApi(private val transport:Transport=UrlTransport(),private val base:String=Config.DATA_URL,private val key:String=Config.PUBLIC_KEY) {
     private fun request(path:String,s:FreshSession?=null,body:JSONObject?=null):String {
         val h=mutableMapOf("apikey" to key)
@@ -38,10 +39,19 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         val a=JSONArray(request("/rest/v1/"+path,s));return (0 until a.length()).map{a.getJSONObject(it)}
     }
     fun members(s:FreshSession)=rows(s,"wf_members?select=org_id,role&user_id=eq."+UUID.fromString(s.userId)+"&active=eq.true&limit=100").map{FreshMember(it.getString("org_id"),it.getString("role"))}.filter{it.role in setOf("manager","agent")}
+    fun team(s:FreshSession,m:FreshMember):List<FreshAgent>{
+        if(m.role!="manager")throw FreshError(403)
+        val org=UUID.fromString(m.org)
+        val a=JSONArray(request("/rest/v1/rpc/wf_team",s,JSONObject().put("p_org",org.toString())))
+        return (0 until a.length()).map {
+            val row=a.getJSONObject(it)
+            FreshAgent(UUID.fromString(row.getString("user_id")).toString(),row.getString("display_name"))
+        }.distinctBy { it.userId }
+    }
     fun load(s:FreshSession,m:FreshMember):FreshData{
         val org=UUID.fromString(m.org);if(m !in members(s))throw FreshError(403)
         fun read(t:String,order:String="created_at.desc")=rows(s,"$t?org_id=eq.$org&select=*&order=$order&limit=100")
-        return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList())
+        return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList(),if(m.role=="manager")team(s,m)else emptyList())
     }
     fun rpc(s:FreshSession,name:String,body:JSONObject):String{
         require(name in setOf("wf_create_lead","wf_assign_task","wf_transition_task","wf_submit_report"))
