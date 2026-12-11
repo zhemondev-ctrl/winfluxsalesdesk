@@ -7,7 +7,8 @@ export type AuditEvent = Readonly<{ seq: number; orgId: string; actorId: string;
 export type DueNotice = Readonly<{ taskId: string; ownerId: string; kind: 'due_soon' | 'overdue'; dueAt: number }>;
 export type SaleProof = Readonly<{ orgId: string; leadId: string; bookingRef: string; receiptRef: string; verified: boolean }>;
 export class CommandError extends Error {
-  constructor(readonly code: 'FORBIDDEN' | 'INVALID' | 'CONFLICT' | 'NOT_FOUND' | 'EVIDENCE_REQUIRED') { super(code); }
+  readonly code: 'FORBIDDEN' | 'INVALID' | 'CONFLICT' | 'NOT_FOUND' | 'EVIDENCE_REQUIRED';
+  constructor(code: CommandError['code']) { super(code); this.code = code; }
 }
 const validId = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s);
 const kinds: readonly TaskKind[] = ['contact','follow_up','visit','proposal','training','sale_review'];
