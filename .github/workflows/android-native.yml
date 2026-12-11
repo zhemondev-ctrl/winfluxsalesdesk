@@ -57,8 +57,12 @@ jobs:
           grep -q "^package: name='space.trendflux.winflux.agent'" release-badging.txt
           grep -q "^application-label:'WinFlux Sales Desk'" release-badging.txt
           grep -q "^launchable-activity:" release-badging.txt
-          ! grep -q '^application-debuggable' release-badging.txt
-          ! "$BT/apksigner" verify "$APK" >/dev/null 2>&1
+          if grep -q '^application-debuggable' release-badging.txt; then
+            echo 'Unsigned release candidate must not be debuggable'; exit 1
+          fi
+          if "$BT/apksigner" verify "$APK" >/dev/null 2>&1; then
+            echo 'Pre-install release candidate must be unsigned'; exit 1
+          fi
           printf '%s\n' 'Release lint/unsigned assembly passed. Unsigned APK is not installable and will not be uploaded.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify signature, permissions and checksum
         run: |
