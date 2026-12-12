@@ -1,6 +1,12 @@
 package space.trendflux.winflux.agent.ui
 import android.content.Intent
 import android.net.Uri
+import android.provider.CalendarContract
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,7 +64,7 @@ fun FreshWinFlux(){
         Surface(Modifier.fillMaxSize(),color=FreshBackground){
             val active=s;val member=m
             if(active!=null&&member!=null)key(active.userId,member.org,member.role){Workspace(api,active,member,::logout)}
-            else LazyColumn(Modifier.fillMaxSize().imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            else LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         androidx.compose.foundation.Image(
@@ -77,7 +83,7 @@ fun FreshWinFlux(){
                 if(active==null)item{
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                         OutlinedTextField(email,{email=it.take(254)},label={Text("Employee ID / Work email")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                         Button(enabled=!busy&&employeeLoginAddress(email)!=null&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
                             val entered=password;val address=email;password="";busy=true;error=""
                             scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to api.members(a)};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
@@ -96,6 +102,9 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     val scope=rememberCoroutineScope();val context=LocalContext.current;val manager=m.role=="manager"
     var data by remember{mutableStateOf<FreshData?>(null)}
     var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var tab by remember{mutableStateOf("Command")}
+    var leadQuery by remember{mutableStateOf("")};var taskFilter by remember{mutableStateOf("Open")}
+    var clock by remember{mutableStateOf(Instant.now())}
+    LaunchedEffect(Unit){while(true){clock=Instant.now();delay(30000)}}
     var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var source by remember{mutableStateOf("")};var consent by remember{mutableStateOf(false)}
     var leadId by remember{mutableStateOf("")};var owner by remember{mutableStateOf("")};var teamMenu by remember{mutableStateOf(false)};var due by remember{mutableStateOf("")};var kind by remember{mutableStateOf("follow_up")}
     var taskId by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};var outcome by remember{mutableStateOf("other")};var next by remember{mutableStateOf("")}
@@ -107,7 +116,9 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     fun write(rpc:String,b:JSONObject,done:()->Unit={})=execute({api.rpc(s,rpc,b)},done)
     LaunchedEffect(Unit){execute()}
     val d=data;val lead=d?.leads?.firstOrNull{it.optString("id")==leadId};val task=d?.tasks?.firstOrNull{it.optString("id")==taskId}
-    val dueAt=runCatching{Instant.parse(due)}.getOrNull();val nextAt=runCatching{Instant.parse(next)}.getOrNull()
+    val dueAt=parseWorkspaceInstant(due);val nextAt=parseWorkspaceInstant(next)
+    val priorities=workspacePriority(d?.tasks.orEmpty(),clock)
+    fun dateLabel(value:String):String = parseWorkspaceInstant(value)?.let { DateTimeFormatter.ofPattern("dd MMM, h:mm a",Locale.getDefault()).withZone(ZoneId.systemDefault()).format(it) } ?: "Time unavailable"
     val outbox=remember(context,s.userId,m.org){ReportOutbox(context,s.userId,m.org)}
     var pendingReports by remember {mutableIntStateOf(0)}
     var syncMessage by remember {mutableStateOf("")}
@@ -180,8 +191,10 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
             if(d==null)item{Text(if(busy)"Loading…" else "Workspace unavailable. Refresh to retry.")}
             if(d!=null)when(tab){
                 "Command"->{
-                    item{Surface(color=FreshNavy,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text("VISIBLE WORK · LIVE",color=FreshGold);Text("${d.tasks.count{it.optString("status")!="completed"}} open tasks",color=Color.White,style=MaterialTheme.typography.headlineSmall);Text("${d.tasks.count{it.optString("status")=="submitted"}} reviews · ${d.leads.size} leads",color=Color.White)}}}
+                    item{Surface(color=FreshNavy,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text("VISIBLE WORK · LIVE",color=FreshGold);Text("${d.tasks.count{it.optString("status")!="completed"}} open tasks",color=Color.White,style=MaterialTheme.typography.headlineSmall);Text("${priorities.awaitingReview} reviews · ${d.leads.size} leads",color=Color.White);Text("${priorities.overdue} overdue · ${priorities.dueWithin24h} due in 24 hours",color=Color.White)}}}
                     item{SectionTitle("Priority actions")}
+                    if(!manager && (priorities.overdue+priorities.dueWithin24h)>0)item{Panel(onClick={taskFilter="Due";tab="Tasks"}){Column{Text("Due and overdue work",fontWeight=FontWeight.Bold);Text("Open your time-sensitive tasks first",color=FreshTextMuted)}}}
+                    if(manager && priorities.awaitingReview>0)item{Panel(onClick={tab="Review"}){Column{Text("Reports awaiting review",fontWeight=FontWeight.Bold);Text("${priorities.awaitingReview} visible reports to review",color=FreshTextMuted)}}}
                     item{Panel(onClick={tab=if(manager)"Inbox"else "Leads"}){Column{Text(if(manager)"Central lead inbox"else "My leads",fontWeight=FontWeight.Bold);Text("Authorized records",color=FreshTextMuted)}}}
                     item{Panel(onClick={tab=if(manager)"Inbox"else "Tasks"}){Column{Text(if(manager)"Assignment board"else "My tasks",fontWeight=FontWeight.Bold);Text("Lead and task workflow",color=FreshTextMuted)}}}
                     item{Panel(onClick={tab=if(manager)"Review"else "Tasks"}){Column{Text("Work review",fontWeight=FontWeight.Bold);Text("Reviewed reports",color=FreshTextMuted)}}}
@@ -196,8 +209,10 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                         Row{Checkbox(consent,{consent=it});Text("Contact permission confirmed",Modifier.padding(top=12.dp))}
                         Button(enabled=!busy&&name.isNotBlank()&&normalizedBusinessPhone(phone)!=null&&source.isNotBlank(),onClick={write("wf_create_lead",obj("p_org" to m.org,"p_id" to id(),"p_name" to name.trim(),"p_phone" to normalizedBusinessPhone(phone),"p_source" to source.trim(),"p_contact_permitted" to consent)){name="";phone="";source="";consent=false}}){Text("Save lead")}
                     }}}
-                    if(d.leads.isEmpty())item{Text("No visible leads.",color=FreshTextMuted)}
-                    items(d.leads,key={it.getString("id")}){v->Panel{Column{
+                    item{OutlinedTextField(leadQuery,{leadQuery=it.take(120)},label={Text("Search visible leads")},singleLine=true,modifier=Modifier.fillMaxWidth())}
+                    val visibleLeads=d.leads.filter{matchesWorkspaceLead(it,leadQuery)}
+                    if(visibleLeads.isEmpty())item{Text(if(leadQuery.isBlank())"No visible leads." else "No matching visible leads.",color=FreshTextMuted)}
+                    items(visibleLeads,key={it.getString("id")}){v->Panel{Column{
                         Text(v.optString("name"),fontWeight=FontWeight.Bold);Text(v.optString("stage"),color=FreshTextMuted)
                         if(manager)TextButton(enabled=!busy,onClick={leadId=v.getString("id");owner="";due=""}){Text("Select for assignment")}
                         else if(v.optBoolean("contact_permitted")&&v.optString("stage") !in setOf("closed","lost"))Button(enabled=!busy,onClick={try{context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",v.getString("phone"),null)))}catch(_:Exception){error="Dialer unavailable."}}){Text("Open dialer")}
@@ -219,19 +234,33 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                             OutlinedButton(enabled=!busy,onClick={due=Instant.now().plusSeconds(14400).toString()}){Text("+4 hours")}
                             OutlinedButton(enabled=!busy,onClick={due=Instant.now().plusSeconds(86400).toString()}){Text("+24 hours")}
                         }
-                        OutlinedTextField(due,{due=it.take(35)},label={Text("Due time · UTC ISO-8601")},modifier=Modifier.fillMaxWidth())
+                        if(dueAt!=null)Text("Due on this device: "+dateLabel(due),color=FreshTextMuted)
+                        OutlinedTextField(due,{due=it.take(35)},label={Text("Advanced: UTC timestamp")},modifier=Modifier.fillMaxWidth())
                         Button(enabled=!busy&&d.team.any{it.userId==owner}&&dueAt?.isAfter(Instant.now())==true,onClick={write("wf_assign_task",obj("p_org" to m.org,"p_lead" to lead.getString("id"),"p_task" to id(),"p_owner" to owner,"p_kind" to kind,"p_due" to dueAt.toString(),"p_version" to lead.getLong("version"))){leadId="";owner="";due=""}}){Text("Assign task")}
                     }}}
                 }
                 "Review","Tasks"->{
-                    val queue=if(manager)d.tasks.filter{it.optString("status")=="submitted"}else d.tasks
+                    if(!manager)item{Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Open","Due","All").forEach{filter->FilterChip(selected=taskFilter==filter,onClick={taskFilter=filter},label={Text(filter)})}}}
+                    val queue=if(manager)d.tasks.filter{it.optString("status")=="submitted"}else workspaceTaskQueue(d.tasks,taskFilter,clock)
                     if(queue.isEmpty())item{Text("No tasks in this queue.",color=FreshTextMuted)}
                     items(queue,key={it.getString("id")}){v->
                         val status=v.optString("status")
                         Panel{Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
                             Text(v.optString("kind")+" · "+status,fontWeight=FontWeight.Bold)
                             Text(d.leads.firstOrNull{it.optString("id")==v.optString("lead_id")}?.optString("name")?:"Lead",color=FreshTextMuted)
-                            Text(v.optString("due_at"),color=FreshTextMuted)
+                            Text("Due: "+dateLabel(v.optString("due_at")),color=FreshTextMuted)
+                            if(!manager && workspaceTaskActionable(v.optString("status"))){
+                                val deadline=parseWorkspaceInstant(v.optString("due_at"))
+                                if(deadline!=null && deadline.isAfter(clock))TextButton(enabled=!busy,onClick={
+                                    try {
+                                        val intent=Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI)
+                                            .putExtra(CalendarContract.Events.TITLE,"WinFlux work reminder")
+                                            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,deadline.toEpochMilli())
+                                            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,deadline.plusSeconds(900).toEpochMilli())
+                                        context.startActivity(intent)
+                                    }catch(_:Exception){error="Calendar app unavailable."}
+                                }){Text("Add to calendar (review and save)")}
+                            }
                             if(manager){
                                 val reports=d.reports.filter{it.optString("task_id")==v.optString("id")}
                                 reports.forEach{Text(it.optString("reviewed_note"));Text(it.optString("outcome"),color=FreshTextMuted)}
@@ -246,7 +275,14 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                         OutlinedButton(enabled=!busy,onClick={try{speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))}catch(_:Exception){error="Speech service unavailable."}}){Text("Dictate own note")}
                         Text("Review the transcription. Device speech service may process audio.",color=FreshTextMuted)
                         listOf("connected","not_reached","follow_up","declined","other").forEach{o->Row{RadioButton(outcome==o,{outcome=o});Text(o,Modifier.padding(top=12.dp))}}
-                        if(outcome=="follow_up")OutlinedTextField(next,{next=it.take(35)},label={Text("Next action · UTC ISO-8601")},modifier=Modifier.fillMaxWidth())
+                        if(outcome=="follow_up"){
+                            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                OutlinedButton(enabled=!busy,onClick={next=Instant.now().plusSeconds(14400).toString()}){Text("+4 hours")}
+                                OutlinedButton(enabled=!busy,onClick={next=Instant.now().plusSeconds(86400).toString()}){Text("+24 hours")}
+                            }
+                            if(nextAt!=null)Text("Next action: "+dateLabel(next),color=FreshTextMuted)
+                            OutlinedTextField(next,{next=it.take(35)},label={Text("Advanced: UTC timestamp")},modifier=Modifier.fillMaxWidth())
+                        }
                         Button(enabled=!busy&&note.isNotBlank()&&(outcome!="follow_up"||nextAt?.isAfter(Instant.now())==true),onClick={
                             val body=obj("p_org" to m.org,"p_task" to task.getString("id"),"p_report" to id(),"p_version" to task.getLong("version"),"p_note" to note.trim(),"p_outcome" to outcome,"p_next" to if(outcome=="follow_up")nextAt.toString()else null)
                             busy=true
