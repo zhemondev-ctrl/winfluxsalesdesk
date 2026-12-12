@@ -41,11 +41,7 @@ private val FreshBackground = Color(0xFFF8F9FC)
 private val FreshTextMuted = Color(0xFF46566B)
 private fun obj(vararg p:Pair<String,Any?>)=JSONObject().apply{p.forEach{(k,v)->put(k,v?:JSONObject.NULL)}}
 private fun id()=UUID.randomUUID().toString()
-private fun failure(e:Exception)=when(e){
-    is FreshError->when(e.status){401->"Sign in again.";403->"Access denied.";else->if(e.code=="23505")"Duplicate record." else if(e.code=="40001")"Record changed. Refresh." else "Request rejected. Check inputs."}
-    is java.io.IOException->"Connection unavailable."
-    else->"Unable to complete request."
-}
+private fun failure(e:Exception)=workspaceRequestMessage(e)
 @Composable
 fun FreshWinFlux(){
     val api=remember{FreshApi()};val scope=rememberCoroutineScope()
@@ -104,13 +100,17 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var tab by remember{mutableStateOf("Command")}
     var leadQuery by remember{mutableStateOf("")};var taskFilter by remember{mutableStateOf("Open")}
     var providerInfo by remember{mutableStateOf("")}
+    var actionNotice by remember{mutableStateOf("")}
+    fun hideWorkspace(){data=null;providerInfo=""}
     fun checkProvider(provider:String?=null){
         if(!manager||busy)return
         busy=true;providerInfo=""
         scope.launch{try{
             val result=withContext(Dispatchers.IO){api.providerCheck(s,m,provider)}
             providerInfo=if(provider==null) "OpenAI: "+result.getString("openai").replace("_"," ")+"\nGemini: "+result.getString("gemini").replace("_"," ")+"\nRead-only probes: "+if(result.getBoolean("probes_enabled"))"enabled" else "disabled" else provider+": "+result.getString("status").replace("_"," ")
-        }catch(e:CancellationException){throw e}catch(e:Exception){providerInfo=failure(e)}finally{busy=false}}
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+            if(workspaceAccessRejected(e)){hideWorkspace();error=failure(e)}else providerInfo=failure(e)
+        }finally{busy=false}}
     }
     var clock by remember{mutableStateOf(Instant.now())}
     LaunchedEffect(Unit){while(true){clock=Instant.now();delay(30000)}}
@@ -118,11 +118,25 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     var leadId by remember{mutableStateOf("")};var owner by remember{mutableStateOf("")};var teamMenu by remember{mutableStateOf(false)};var due by remember{mutableStateOf("")};var kind by remember{mutableStateOf("follow_up")}
     var taskId by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};var outcome by remember{mutableStateOf("other")};var next by remember{mutableStateOf("")}
     val speech=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){r->if(r.resultCode==android.app.Activity.RESULT_OK){note=(note+" "+r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()).trim().take(4000)}}
-    fun execute(action:()->Unit={},done:()->Unit={}){
-        if(busy)return;busy=true;error=""
-        scope.launch{try{withContext(Dispatchers.IO){action()};done();data=withContext(Dispatchers.IO){api.load(s,m)}}catch(e:CancellationException){throw e}catch(e:Exception){data=null;error=failure(e)}finally{busy=false}}
+    fun execute(action:()->Unit={},done:()->Unit={},mutating:Boolean=false){
+        if(busy)return
+        busy=true;error="";actionNotice=""
+        scope.launch{
+            var acknowledged=false
+            try{
+                withContext(Dispatchers.IO){action()}
+                acknowledged=mutating
+                done()
+                data=withContext(Dispatchers.IO){api.load(s,m)}
+                if(acknowledged)actionNotice="Saved successfully."
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                hideWorkspace()
+                error=workspaceRequestMessage(e,acknowledged,mutating)
+            }finally{busy=false}
+        }
     }
-    fun write(rpc:String,b:JSONObject,done:()->Unit={})=execute({api.rpc(s,rpc,b)},done)
+    fun write(rpc:String,b:JSONObject,done:()->Unit={})=execute({api.rpc(s,rpc,b)},done,true)
     LaunchedEffect(Unit){execute()}
     val d=data;val lead=d?.leads?.firstOrNull{it.optString("id")==leadId};val task=d?.tasks?.firstOrNull{it.optString("id")==taskId}
     val dueAt=parseWorkspaceInstant(due);val nextAt=parseWorkspaceInstant(next)
@@ -154,6 +168,10 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                         if(!transient)allowRetry=false
                         failureHint=if(transient) "Saved on this phone. Waiting to reconnect." else
                             "Report still saved. Sign in again or ask your manager before retrying."
+                        if(workspaceAccessRejected(e)){
+                            hideWorkspace();error=failure(e)
+                            break
+                        }
                     }
                 }
                 retryAutomatically=allowRetry
@@ -161,7 +179,10 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                 if(pendingReports==0) {
                     try {data=withContext(Dispatchers.IO){api.load(s,m)}}
                     catch(e:CancellationException){throw e}
-                    catch(_:Exception){}
+                    catch(e:Exception){
+                        hideWorkspace()
+                        error="Reports synced. "+failure(e)
+                    }
                 }
             } catch(e:CancellationException){throw e}
             catch(_:Exception){retryAutomatically=false;syncMessage="Could not read saved reports. Do not clear storage."}
@@ -187,7 +208,14 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     }},bottomBar={NavigationBar(containerColor=Color.White){tabs.forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(when(t){"Command"->Icons.Filled.Home;"Inbox","Leads"->Icons.AutoMirrored.Filled.List;"Review","Tasks"->Icons.Filled.CheckCircle;else->Icons.Filled.MoreVert},contentDescription=null)},label={Text(t)},colors=NavigationBarItemDefaults.colors(indicatorColor=FreshChampagne))}}}){padding->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
-            if(error.isNotBlank())item{Text(error,color=Danger)}
+            if(error.isNotBlank())item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text(error,color=Danger)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedButton(enabled=!busy,onClick={execute()}){Text("Refresh")}
+                    TextButton(enabled=!busy,onClick=exit){Text("Sign in again")}
+                }
+            }}}
+            if(actionNotice.isNotBlank())item{Text(actionNotice,color=FreshTextMuted)}
             if(!manager&&(pendingReports>0||syncMessage.isNotBlank()))item{
                 Panel {
                     Column {
@@ -200,7 +228,7 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
             if(d==null)item{Text(if(busy)"Loading…" else "Workspace unavailable. Refresh to retry.")}
             if(d!=null)when(tab){
                 "Command"->{
-                    item{Surface(color=FreshNavy,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text(if(d.metrics!=null)"AUTHORIZED TOTALS · SERVER" else "LOADED RECORDS ONLY",color=FreshGold);Text("${d.metrics?.openTasks?:d.tasks.count{it.optString("status")!="completed"}.toLong()} open tasks",color=Color.White,style=MaterialTheme.typography.headlineSmall);Text("${d.metrics?.awaitingReview?:priorities.awaitingReview.toLong()} reviews · ${d.metrics?.visibleLeads?:d.leads.size.toLong()} leads",color=Color.White);Text("${d.metrics?.overdueTasks?:priorities.overdue.toLong()} overdue · ${d.metrics?.due24h?:priorities.dueWithin24h.toLong()} due in 24 hours",color=Color.White);d.metrics?.let{Text("Updated: "+dateLabel(it.asOf),color=Color.White,style=MaterialTheme.typography.bodySmall)}}}}
+                    item{Surface(color=FreshNavy,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text(if(d.metrics!=null)"AUTHORIZED TOTALS · SERVER" else "LOADED RECORDS ONLY",color=FreshGold);Text("${d.metrics?.openTasks?:d.tasks.count{it.optString("status") in setOf("assigned","accepted","revision","submitted")}.toLong()} open tasks",color=Color.White,style=MaterialTheme.typography.headlineSmall);Text("${d.metrics?.awaitingReview?:priorities.awaitingReview.toLong()} reviews · ${d.metrics?.visibleLeads?:d.leads.size.toLong()} leads",color=Color.White);Text("${d.metrics?.overdueTasks?:priorities.overdue.toLong()} overdue · ${d.metrics?.due24h?:priorities.dueWithin24h.toLong()} due in 24 hours",color=Color.White);d.metrics?.let{Text("Updated: "+dateLabel(it.asOf),color=Color.White,style=MaterialTheme.typography.bodySmall)}}}}
                     item{SectionTitle("Priority actions")}
                     if(!manager && (priorities.overdue+priorities.dueWithin24h)>0)item{Panel(onClick={taskFilter="Due";tab="Tasks"}){Column{Text("Due and overdue work",fontWeight=FontWeight.Bold);Text("Open your time-sensitive tasks first",color=FreshTextMuted)}}}
                     if(manager && priorities.awaitingReview>0)item{Panel(onClick={tab="Review"}){Column{Text("Reports awaiting review",fontWeight=FontWeight.Bold);Text("${priorities.awaitingReview} visible reports to review",color=FreshTextMuted)}}}

@@ -1,22 +1,22 @@
-# Production release evidence and acceptance
+# WinFlux Sales Desk 4.0.3 — current release procedure
 
-## Current scope and limits (2026-12-11)
-Native CRM, report filtering, analytics, aggregate CSV, consent-based foreground lead-specific call-log detection and synthetic booking tests are present in the integration branch. v3.0.12 debug APK passed; v3.0.13 initial compile failed (setter name collision), corrected in 6069059fbddd8e465a19fad392e38c5a7050a619. Current commit needs CI. This is not a deployment record. No production DB changes have been made. The authorized backend is jiltgrsdszzmnmfylkxe; the connected wfsnehebhvygwbtzteys is not interchangeable.
+Current authorized backend: mrenouavnsftksxoljvq. Do not substitute legacy projects. The active Android entry point uses FreshWinFlux; historical branches with other backend IDs or features are not the current release specification.
 
-## Before approving a production rollout
-- [ ] CI pass for exact release commit; review test results and Android lint.
-- [ ] Intended Supabase project access, verified current schema/RPC contracts, RLS and negative cross-role tests on approved staging/test accounts.
-- [ ] Company handset acceptance: install/update, employee PIN change/expiry, session refresh, assigned lead, dialler, grant/deny/revoke restricted permission, foreground return with matching/no matching record, explicit selection and report submission, duplicate report retry, AI unavailable and follow-up.
-- [ ] Runtime network loss/reconnect; persistent offline queue is not implemented and must not be claimed.
-- [ ] Web CRM publication/manager workflows, real property booking and new provider integrations remain open; synthetic booking is not production persistence.
-- [ ] Confirm company consent/disclosure and supported handset installation policy. No hidden monitoring, full-history transfer or audio capture.
-- [ ] Approved company signing identity and certificate fingerprint, install-over-existing upgrade test, secure distribution and rollback plan.
-- [ ] Operations owner signs off on evidence and release scope. No real customer data in test logs or public artifacts.
+Verified baseline: commit 0972164be56cf74bd7dc7f13fedbdea44b2257ae, Android runs #58 and #59 and foundation #40 passed. Run #59 artifact is a debug-signed testing package, not the company release. Current live database checks on 2026-12-12: all 7 public tables have RLS, anonymous reads/writes and authenticated direct writes are denied, all 6 wf_* public RPCs deny anonymous execution, security/performance/health checks completed with no reported critical findings and one warning (leaked-password protection disabled). This is not a penetration test or complete role-based runtime acceptance.
 
-## Signed candidate workflow
-Configure the GitHub production environment with reviewers and deployment branch restrictions. Put WINFLUX_KEYSTORE_BASE64, WINFLUX_KEYSTORE_PASSWORD, WINFLUX_KEY_ALIAS, WINFLUX_KEY_PASSWORD in environment secrets, and WINFLUX_SIGNING_CERT_SHA256 (64 hex digits, no colons) in environment variables. Never publish private key material. Use the existing authorized company certificate, not a throwaway substitute. Ensure repository/artifact access is appropriate for internal company distribution. After reviewed PR merge, manually dispatch Company signed release candidate from main with the acceptance-evidence URL. The URL is recorded, not independently authenticated by CI; the reviewers must verify its contents. The workflow requires signing material, runs tests/lint, verifies expected certificate, permissions and checksum, and uploads a candidate. It does not install to handsets or declare the release deployed. Perform approved managed distribution and actual post-install smoke testing before marking production complete. Keep the previous signed APK and rollback plan.
+The current patch distinguishes confirmed writes from failed refreshes, guides users to reconcile uncertain writes, clears workspace data on access failures, and preserves encrypted pending reports. It requires fresh CI and real-device validation.
 
-No environment settings, credentials, production signing, distribution or acceptance sign-off were created by this commit.
+## Core release acceptance
 
-## Verified baseline, 11 December 2026
-Commit df1903135e003d4351b9029351773e9438f79971 passed Android run 48792872716 and foundation run 48792872634. Production target jiltgrsdszzmnmfylkxe denied project access during release preflight; only wfsnehebhvygwbtzteys is visible. Do not substitute projects. Draft PR #3 targets main and requires reviewed acceptance. No production dispatch or deployment is authorized by CI success alone.
+- Confirm the exact candidate commit passes CI and review test artifacts.
+- Test provisioned manager and agent on an authorized handset: sign-in, lead creation, assignment, acceptance, consent-based dialer handoff, own after-call note, report submission/review, follow-up, refresh, logout and expired session. Test network loss, uncertain save, encrypted pending report retry and access denial. Use synthetic records. No background call monitoring, call log access, or customer audio capture.
+- Verify role/tenant isolation and the scoped metrics RPC against approved test accounts. Check data migration consistency and the leaked-password protection setting.
+- Optional provider probes are manager-only and default-disabled. They do not generate text. Verify server-side secrets and live provider connectivity before enabling any external AI features. Calendar is a native user-reviewed handoff, not Google Workspace OAuth. No customer data is sent to the provider checker. Full AI, Google OAuth and external CRM are separate unreleased scope.
+- Review usability and onboarding; document support contact and approved pilot users without posting personal information or credentials to this public repository.
+- Obtain reviewed acceptance evidence and operations approval before signing and controlled distribution.
+
+## Company-signed candidate
+
+Configure GitHub production environment with reviewers and deployment branch restrictions. Configure approved company signing credentials as environment secrets: WINFLUX_KEYSTORE_BASE64, WINFLUX_KEYSTORE_PASSWORD, WINFLUX_KEY_ALIAS, WINFLUX_KEY_PASSWORD. Set environment variable WINFLUX_SIGNING_CERT_SHA256 (64 hex digits). Never publish private key material. Verify existing signing identity and install-over-existing compatibility. Review and merge the release PR, then dispatch Company signed release candidate from main with the reviewed acceptance-evidence URL. The workflow verifies certificate, permissions and checksum, and uploads a signed candidate. It does not automatically distribute or install it. Use authorized restricted distribution, a pilot and verified post-install smoke tests. Retain rollback plan and last approved signed APK.
+
+No signing secrets, credential values, runtime acceptance sign-off, rollout, or new production configuration were established by this source patch.
