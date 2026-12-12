@@ -17,7 +17,8 @@ class FreshError(val status:Int,val code:String=""):Exception("Request rejected"
 data class FreshSession(val token:String,val userId:String)
 data class FreshMember(val org:String,val role:String)
 data class FreshAgent(val userId:String,val displayName:String)
-data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>,val team:List<FreshAgent> = emptyList())
+data class FreshMetrics(val visibleLeads:Long,val openTasks:Long,val overdueTasks:Long,val due24h:Long,val awaitingReview:Long,val completedTasks:Long,val asOf:String)
+data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>,val team:List<FreshAgent> = emptyList(),val metrics:FreshMetrics? = null)
 class FreshApi(private val transport:Transport=UrlTransport(),private val base:String=Config.DATA_URL,private val key:String=Config.PUBLIC_KEY) {
     private fun request(path:String,s:FreshSession?=null,body:JSONObject?=null):String {
         val h=mutableMapOf("apikey" to key)
@@ -48,10 +49,23 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
             FreshAgent(UUID.fromString(row.getString("user_id")).toString(),row.getString("display_name"))
         }.distinctBy { it.userId }
     }
+    fun metrics(s:FreshSession,m:FreshMember):FreshMetrics {
+        val org=UUID.fromString(m.org).toString()
+        val j=JSONObject(request("/rest/v1/rpc/wf_workspace_metrics",s,JSONObject().put("p_org",org)))
+        fun count(name:String)=j.getLong(name).also { require(it>=0) }
+        val asOf=j.getString("as_of")
+        require(parseWorkspaceInstant(asOf)!=null)
+        return FreshMetrics(count("visible_leads"),count("open_tasks"),count("overdue_tasks"),count("due_24h"),count("awaiting_review"),count("completed_tasks"),asOf)
+    }
     fun load(s:FreshSession,m:FreshMember):FreshData{
         val org=UUID.fromString(m.org);if(m !in members(s))throw FreshError(403)
         fun read(t:String,order:String="created_at.desc")=rows(s,"$t?org_id=eq.$org&select=*&order=$order&limit=100")
-        return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList(),if(m.role=="manager")team(s,m)else emptyList())
+        val snapshot=try { metrics(s,m) }
+        catch(e:FreshError) { if(e.status==401||e.status==403)throw e else null }
+        catch(_:java.io.IOException) { null }
+        catch(_:org.json.JSONException) { null }
+        catch(_:IllegalArgumentException) { null }
+        return FreshData(read("wf_leads"),read("wf_tasks","due_at.asc"),read("wf_reports"),read("wf_properties"),if(m.role=="manager")read("wf_audit_events")else emptyList(),if(m.role=="manager")team(s,m)else emptyList(),snapshot)
     }
     fun submitOrConfirmReport(s:FreshSession,orgId:String,body:JSONObject){
         val org=UUID.fromString(orgId)
