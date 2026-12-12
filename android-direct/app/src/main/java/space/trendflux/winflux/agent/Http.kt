@@ -1,6 +1,8 @@
 package space.trendflux.winflux.agent
 
 import java.io.IOException
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -30,10 +32,25 @@ class UrlTransport : Transport {
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val text = stream?.use { readBoundedUtf8(it) } ?: ""
             return HttpResponse(status, text)
         } finally {
             connection.disconnect()
         }
     }
+}
+
+/** Bound response memory even when a server omits or misstates Content-Length. */
+internal fun readBoundedUtf8(input: InputStream, maxBytes: Int = 4 * 1024 * 1024): String {
+    require(maxBytes > 0)
+    val buffer = ByteArray(8192)
+    val output = ByteArrayOutputStream(minOf(maxBytes, buffer.size))
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) continue
+        if (count > maxBytes - output.size()) throw IOException("Response exceeds size limit")
+        output.write(buffer, 0, count)
+    }
+    return output.toString(Charsets.UTF_8.name())
 }
