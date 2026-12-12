@@ -1,0 +1,83 @@
+name: Android bundle readiness
+
+on:
+  push:
+    branches:
+      - ci/android-bundle-readiness
+      - feat/unified-salesdesk
+  pull_request:
+    branches:
+      - feat/unified-salesdesk
+      - main
+    paths:
+      - 'android-direct/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/android-bundle-readiness.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify authorized backend configuration
+        run: python3 android-direct/scripts/check_backend.py
+      - name: Check Android SDK
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test and compile Android release bundle
+        run: |
+          set -euo pipefail
+          gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
+      - name: Validate artifacts and write checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          aab=android-direct/app/build/outputs/bundle/release/app-release.aab
+          apk=android-direct/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$aab"
+          test -s "$apk"
+          unzip -tq "$aab"
+          unzip -tq "$apk"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          sha256sum "$aab" "$apk" > release-evidence/SHA256SUMS
+          git rev-parse HEAD > release-evidence/SOURCE_COMMIT
+          printf '%s\n' 'Unsigned release AAB and debug APK; not approved for publication.' > release-evidence/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-bundle-readiness-${{ github.run_id }}
+          path: |
+            android-direct/app/build/outputs/bundle/release/app-release.aab
+            android-direct/app/build/outputs/apk/debug/app-debug.apk
+            release-evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-bundle-unit-tests-${{ github.run_id }}
+          path: android-direct/app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 7
