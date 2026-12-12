@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WinFlux" parent="WinFluxBase"/>
+    <style name="WinFluxBase" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/cream</item>
+    </style>
+    <color name="cream">#F9F5EA</color>
+    <color name="ink">#0B272B</color>
+</resources>

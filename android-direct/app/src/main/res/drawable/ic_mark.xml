@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="72dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#10233F" android:strokeColor="#E8B94E"
+        android:strokeWidth="2" android:pathData="M54,4 A50,50 0,1 1,54,104 A50,50 0,1 1,54,4 Z"/>
+    <!-- WF -->
+    <path android:fillColor="#E8B94E"
+        android:pathData="M30,38 L36,38 40,53 46,38 52,38 55,53 64,38 71,38 58,66 51,66 48,51 42,66 37,66 Z M73,38 H95 L92,44 H77 L74,50 H89 L86,56 H71 L66,66 H59 Z"/>
+    <!-- Handset -->
+    <path android:fillColor="#E8B94E"
+        android:pathData="M13,38 C7,44 7,54 12,63 C20,78 32,89 46,93 Q56,97 63,88 L45,80 Q42,83 39,81 Q26,73 20,59 Q18,55 23,52 Z M14,37 Q19,31 23,37 L28,44 Q31,48 24,51 Z M47,78 Q50,70 55,72 L64,76 Q69,79 65,86 Z"/>
+    <!-- Call signal -->
+    <path android:strokeColor="#E8B94E" android:strokeWidth="3.4"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M65,17 Q81,17 87,32 M62,25 Q73,25 78,34"/>
+</vector>
