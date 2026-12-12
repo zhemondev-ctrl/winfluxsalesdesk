@@ -23,25 +23,27 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - name: Verify authorized Supabase project
         run: python3 android-direct/scripts/check_backend.py
       - name: Check Android SDK
         run: |
-          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" > /dev/null
-          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" > /dev/null
-          test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" > /dev/null
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar" && test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - name: Unit tests and debug APK
         run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Pre-install release lint and unsigned assembly
         run: |
           set -euo pipefail
-          gradle -p android-direct --no-daemon :app:lintRelease :app:assembleRelease
+          gradle -p android-direct --no-daemon :app:lintRelease :app:assembleRelease :app:bundleRelease
+          test -s android-direct/app/build/outputs/bundle/release/app-release.aab
           APK=android-direct/app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$APK"
-          BT="$ANDROID_HOME/build-tools/35.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/aapt2" dump badging "$APK" > release-badging.txt
           grep -q "^package: name='space.trendflux.winflux.agent'" release-badging.txt
+          grep -q "^targetSdkVersion:'36'" release-badging.txt
           grep -q "^application-label:'WinFlux Sales Desk'" release-badging.txt
           grep -q "^launchable-activity:" release-badging.txt
           if grep -q '^application-debuggable' release-badging.txt; then
@@ -54,7 +56,7 @@ jobs:
       - name: Verify signature, permissions and checksum
         run: |
           set -euo pipefail
-          BT="$ANDROID_HOME/build-tools/35.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
           VERSION="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android-direct/app/build.gradle.kts)"
           mkdir -p native
           cp android-direct/app/build/outputs/apk/debug/app-debug.apk "native/WinFlux-$VERSION.apk"
@@ -78,6 +80,19 @@ jobs:
         with:
           name: WinFlux-Android-Native
           path: native/
+          if-no-files-found: error
+      - name: Package unsigned Play bundle for preflight only
+        run: |
+          set -euo pipefail
+          mkdir -p play-preflight
+          cp android-direct/app/build/outputs/bundle/release/app-release.aab play-preflight/WinFlux-4.0.5-UNSIGNED.aab
+          python3 -c 'import zipfile; z=zipfile.ZipFile("play-preflight/WinFlux-4.0.5-UNSIGNED.aab"); assert z.testzip() is None; assert "base/manifest/AndroidManifest.xml" in z.namelist(); assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".RSA",".DSA",".EC",".SF")) for n in z.namelist())'
+          (cd play-preflight && sha256sum *.aab > SHA256SUMS)
+          echo 'UNSIGNED bundle; not for Play upload or installation.' > play-preflight/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinFlux-Play-Unsigned-Preflight
+          path: play-preflight/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

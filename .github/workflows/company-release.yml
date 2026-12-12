@@ -44,27 +44,35 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - name: Backend boundary and Android SDK
         run: |
           set -euo pipefail
           python3 android-direct/scripts/check_backend.py
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Unit tests and signed release APK
-        run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Unit tests and signed release APK and AAB
+        run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:bundleRelease
       - name: Verify company certificate and APK permissions
         run: |
           set -euo pipefail
           mkdir -p release
           cp android-direct/app/build/outputs/apk/release/app-release.apk release/WinFlux-company.apk
-          BT="$ANDROID_HOME/build-tools/35.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose --print-certs release/WinFlux-company.apk | tee release/SIGNATURE.txt
           ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/SIGNATURE.txt)"
           [[ "${ACTUAL,,}" == "${EXPECTED_CERT,,}" ]]
           "$BT/aapt2" dump permissions release/WinFlux-company.apk | tee release/PERMISSIONS.txt
           if grep "uses-permission" release/PERMISSIONS.txt | grep -vE "android.permission.(INTERNET)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then exit 1; fi
           grep -q "android.permission.INTERNET" release/PERMISSIONS.txt
-          (cd release && sha256sum WinFlux-company.apk > SHA256SUMS)
+          cp android-direct/app/build/outputs/bundle/release/app-release.aab release/WinFlux-company-upload.aab
+          LC_ALL=C jarsigner -verify -verbose -certs release/WinFlux-company-upload.aab > release/AAB-SIGNATURE.txt
+          grep -q 'jar verified.' release/AAB-SIGNATURE.txt
+          LC_ALL=C keytool -printcert -jarfile release/WinFlux-company-upload.aab > release/AAB-CERT.txt
+          AAB_CERT="$(sed -n 's/^[[:space:]]*SHA256: //p' release/AAB-CERT.txt | tr -d ':')"
+          [[ "${AAB_CERT,,}" == "${EXPECTED_CERT,,}" ]]
+          "$BT/aapt2" dump badging release/WinFlux-company.apk > release/BADGING.txt
+          grep -q "^targetSdkVersion:'36'" release/BADGING.txt
+          (cd release && sha256sum WinFlux-company.apk WinFlux-company-upload.aab > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > release/COMMIT.txt
           printf '%s\n' "$ACCEPTANCE_EVIDENCE" > release/ACCEPTANCE-EVIDENCE.txt
       - uses: actions/upload-artifact@v4
