@@ -57,6 +57,13 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         require(parseWorkspaceInstant(asOf)!=null)
         return FreshMetrics(count("visible_leads"),count("open_tasks"),count("overdue_tasks"),count("due_24h"),count("awaiting_review"),count("completed_tasks"),asOf)
     }
+    fun providerCheck(s:FreshSession,m:FreshMember,provider:String?=null):JSONObject {
+        if(m.role!="manager")throw FreshError(403)
+        require(provider==null || provider in setOf("openai","gemini"))
+        val body=JSONObject().put("org_id",UUID.fromString(m.org).toString()).put("action",if(provider==null)"status" else "probe")
+        if(provider!=null)body.put("provider",provider)
+        return JSONObject(request("/functions/v1/winflux-provider-check",s,body))
+    }
     fun load(s:FreshSession,m:FreshMember):FreshData{
         val org=UUID.fromString(m.org);if(m !in members(s))throw FreshError(403)
         fun read(t:String,order:String="created_at.desc")=rows(s,"$t?org_id=eq.$org&select=*&order=$order&limit=100")

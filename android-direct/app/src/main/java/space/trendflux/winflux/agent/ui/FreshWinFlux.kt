@@ -103,6 +103,15 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
     var data by remember{mutableStateOf<FreshData?>(null)}
     var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var tab by remember{mutableStateOf("Command")}
     var leadQuery by remember{mutableStateOf("")};var taskFilter by remember{mutableStateOf("Open")}
+    var providerInfo by remember{mutableStateOf("")}
+    fun checkProvider(provider:String?=null){
+        if(!manager||busy)return
+        busy=true;providerInfo=""
+        scope.launch{try{
+            val result=withContext(Dispatchers.IO){api.providerCheck(s,m,provider)}
+            providerInfo=if(provider==null) "OpenAI: "+result.getString("openai").replace("_"," ")+"\nGemini: "+result.getString("gemini").replace("_"," ")+"\nRead-only probes: "+if(result.getBoolean("probes_enabled"))"enabled" else "disabled" else provider+": "+result.getString("status").replace("_"," ")
+        }catch(e:CancellationException){throw e}catch(e:Exception){providerInfo=failure(e)}finally{busy=false}}
+    }
     var clock by remember{mutableStateOf(Instant.now())}
     LaunchedEffect(Unit){while(true){clock=Instant.now();delay(30000)}}
     var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var source by remember{mutableStateOf("")};var consent by remember{mutableStateOf(false)}
@@ -304,6 +313,14 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                     }}}
                 }
                 else->{
+                    if(manager)item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        SectionTitle("Provider connection checks")
+                        Text("Read-only checks. No customer information or AI generation.",color=FreshTextMuted)
+                        OutlinedButton(enabled=!busy,onClick={checkProvider()},modifier=Modifier.fillMaxWidth()){Text("Check configuration")}
+                        OutlinedButton(enabled=!busy,onClick={checkProvider("openai")},modifier=Modifier.fillMaxWidth()){Text("Check OpenAI connection")}
+                        OutlinedButton(enabled=!busy,onClick={checkProvider("gemini")},modifier=Modifier.fillMaxWidth()){Text("Check Gemini connection")}
+                        if(providerInfo.isNotBlank())Text(providerInfo,color=FreshTextMuted)
+                    }}}
                     item{SectionTitle("Property inventory")}
                     if(d.properties.isEmpty())item{Text("No property records.",color=FreshTextMuted)}
                     items(d.properties,key={it.getString("id")}){v->Panel{Column{Text(v.optString("title"),fontWeight=FontWeight.Bold);Text(v.optString("area")+" · BDT "+v.optString("asking_bdt"));Text(v.optString("status"),color=FreshTextMuted)}}}
