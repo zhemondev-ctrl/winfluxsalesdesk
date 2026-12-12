@@ -29,6 +29,37 @@ class FreshApiTest {
         },"https://test.invalid","public")
         assertEquals(FreshSession("token",u),api.signIn("a@example.invalid","test-password"))
     }
+    @Test fun managerProvisionUsesRosterBoundEndpoint(){
+        val api=FreshApi(Transport{method,url,h,body->
+            assertEquals("POST",method)
+            assertTrue(url.endsWith("/functions/v1/winflux-employee-provision"))
+            assertEquals("Bearer token",h["Authorization"])
+            assertEquals("WIN0001",JSONObject(body!!).getString("job_id"))
+            HttpResponse(201,JSONObject().put("job_id","WIN0001").put("auth_created",true).put("membership_active",false).put("first_login_required",true).put("temporary_password","test-only-secret-123").toString())
+        },"https://test.invalid","public")
+        assertEquals("test-only-secret-123",api.provisionEmployee(FreshSession("token","user"),FreshMember("org","manager"),"WIN0001"))
+    }
+    @Test fun agentCannotProvision(){
+        val api=FreshApi(Transport{_,_,_,_->throw AssertionError("Unexpected request")},"https://test.invalid","public")
+        try{api.provisionEmployee(FreshSession("token","user"),FreshMember("org","agent"),"WIN0001");fail("Expected rejection")}
+        catch(e:FreshError){assertEquals(403,e.status)}
+    }
+    @Test fun onboardingPasswordValidation(){
+        assertFalse(validEmployeePassword("123456789012"))
+        assertFalse(validEmployeePassword("short123"))
+        assertFalse(validEmployeePassword("A!11111111-2222-3333-4444-555555555555z9"))
+        assertTrue(validEmployeePassword("test-private-123"))
+        assertFalse(validEmployeePassword("a1"+"ব".repeat(30)))
+    }
+    @Test fun pendingPasswordUpdateUsesUserToken(){
+        val api=FreshApi(Transport{method,url,h,body->
+            assertEquals("PUT",method);assertTrue(url.endsWith("/auth/v1/user"))
+            assertEquals("Bearer token",h["Authorization"])
+            assertEquals("test-private-123",JSONObject(body!!).getString("password"))
+            HttpResponse(200,"{\"id\":\"user\"}")
+        },"https://test.invalid","public")
+        api.changeOnboardingPassword(FreshSession("token","user",true),"test-private-123")
+    }
     @Test fun rpcCarriesUserSession(){
         val api=FreshApi(Transport{method,url,h,_->assertEquals("POST",method);assertTrue(url.endsWith("/rpc/wf_create_lead"));assertEquals("Bearer token",h["Authorization"]);HttpResponse(200,"true")},"https://test.invalid","public")
         assertEquals("true",api.rpc(FreshSession("token","user"),"wf_create_lead",JSONObject()))

@@ -13,17 +13,21 @@ fun employeeLoginAddress(input: String): String? {
         else -> null
     }
 }
+fun validEmployeePassword(value:String):Boolean =
+    value.length>=12 && value.toByteArray(Charsets.UTF_8).size<=72 &&
+    value.any{it.isLetter()} && value.any{it.isDigit()} &&
+    !value.matches(Regex("^A![0-9a-fA-F-]{36}z9$"))
 class FreshError(val status:Int,val code:String=""):Exception("Request rejected")
-data class FreshSession(val token:String,val userId:String)
+data class FreshSession(val token:String,val userId:String,val onboardingPending:Boolean=false)
 data class FreshMember(val org:String,val role:String)
 data class FreshAgent(val userId:String,val displayName:String)
 data class FreshMetrics(val visibleLeads:Long,val openTasks:Long,val overdueTasks:Long,val due24h:Long,val awaitingReview:Long,val completedTasks:Long,val asOf:String)
 data class FreshData(val leads:List<JSONObject>,val tasks:List<JSONObject>,val reports:List<JSONObject>,val properties:List<JSONObject>,val audit:List<JSONObject>,val team:List<FreshAgent> = emptyList(),val metrics:FreshMetrics? = null)
 class FreshApi(private val transport:Transport=UrlTransport(),private val base:String=Config.DATA_URL,private val key:String=Config.PUBLIC_KEY) {
-    private fun request(path:String,s:FreshSession?=null,body:JSONObject?=null):String {
+    private fun request(path:String,s:FreshSession?=null,body:JSONObject?=null,method:String=if(body==null)"GET" else "POST"):String {
         val h=mutableMapOf("apikey" to key)
         s?.let{h["Authorization"]="Bearer "+it.token}
-        val r=transport.send(if(body==null)"GET" else "POST",base+path,h,body?.toString())
+        val r=transport.send(method,base+path,h,body?.toString())
         if(r.status !in 200..299)throw FreshError(r.status,runCatching{JSONObject(r.body).optString("code")}.getOrDefault(""))
         return r.body
     }
@@ -33,7 +37,20 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         val j=JSONObject(request("/auth/v1/token?grant_type=password",body=JSONObject().put("email",address).put("password",password)))
         val user=j.getJSONObject("user").getString("id");UUID.fromString(user)
         val token=j.getString("access_token");require(token.isNotBlank())
-        return FreshSession(token,user)
+        return FreshSession(token,user,j.getJSONObject("user").optJSONObject("app_metadata")?.optString("wf_onboarding")=="pending")
+    }
+    fun provisionEmployee(s:FreshSession,m:FreshMember,jobId:String):String {
+        if(m.role!="manager"||s.onboardingPending)throw FreshError(403)
+        require(Regex("^WIN[0-9]{4}$").matches(jobId))
+        val j=JSONObject(request("/functions/v1/winflux-employee-provision",s,JSONObject().put("job_id",jobId)))
+        require(j.getString("job_id")==jobId && j.getBoolean("auth_created") && !j.getBoolean("membership_active") && j.getBoolean("first_login_required"))
+        return j.getString("temporary_password").also { require(it.length in 16..72) }
+    }
+    fun changeOnboardingPassword(s:FreshSession,newPassword:String){
+        if(!s.onboardingPending)throw FreshError(403)
+        require(validEmployeePassword(newPassword))
+        val j=JSONObject(request("/auth/v1/user",s,JSONObject().put("password",newPassword),"PUT"))
+        require(j.getString("id")==s.userId)
     }
     fun logout(s:FreshSession){request("/auth/v1/logout?scope=local",s,JSONObject())}
     private fun rows(s:FreshSession,path:String):List<JSONObject>{

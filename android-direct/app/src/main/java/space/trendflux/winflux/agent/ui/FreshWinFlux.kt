@@ -50,7 +50,9 @@ fun FreshWinFlux(){
     var members by remember{mutableStateOf<List<FreshMember>>(emptyList())}
     var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
-    fun logout(){val prior=s;s=null;m=null;members=emptyList();password="";error="";if(prior!=null)scope.launch{try{withContext(Dispatchers.IO){api.logout(prior)}}catch(e:CancellationException){throw e}catch(_:Exception){}}}
+    var nextPassword by remember{mutableStateOf("")};var confirmPassword by remember{mutableStateOf("")}
+    var loginNotice by remember{mutableStateOf("")}
+    fun logout(){val prior=s;s=null;m=null;members=emptyList();password="";nextPassword="";confirmPassword="";error="";if(prior!=null)scope.launch{try{withContext(Dispatchers.IO){api.logout(prior)}}catch(e:CancellationException){throw e}catch(_:Exception){}}}
     MaterialTheme(colorScheme=lightColorScheme(
         primary=FreshNavy,onPrimary=Color.White,primaryContainer=FreshChampagne,onPrimaryContainer=FreshNavy,
         secondary=FreshNavy,onSecondary=Color.White,secondaryContainer=FreshChampagne,onSecondaryContainer=FreshNavy,
@@ -59,7 +61,7 @@ fun FreshWinFlux(){
     )){
         Surface(Modifier.fillMaxSize(),color=FreshBackground){
             val active=s;val member=m
-            if(active!=null&&member!=null)key(active.userId,member.org,member.role){Workspace(api,active,member,::logout)}
+            if(active!=null&&member!=null&&!active.onboardingPending)key(active.userId,member.org,member.role){Workspace(api,active,member,::logout)}
             else LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),contentPadding=PaddingValues(23.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -74,6 +76,7 @@ fun FreshWinFlux(){
                         }
                     }
                 }
+                if(loginNotice.isNotBlank())item{Text(loginNotice,color=FreshTextMuted)}
                 if(error.isNotBlank())item{Text(error,color=Danger)}
                 if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
                 if(active==null)item{
@@ -81,12 +84,28 @@ fun FreshWinFlux(){
                         OutlinedTextField(email,{email=it.take(254)},label={Text("Employee ID / Work email")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                         Button(enabled=!busy&&employeeLoginAddress(email)!=null&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
-                            val entered=password;val address=email;password="";busy=true;error=""
-                            scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to api.members(a)};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
+                            val entered=password;val address=email;password="";busy=true;error="";loginNotice=""
+                            scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to (if(a.onboardingPending)emptyList()else api.members(a))};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
                         }){Text("Sign in")}
                         Text("Enter your assigned employee ID and private password. Company-provisioned account required.",color=FreshTextMuted)
                         Text("Designed, architected & developed by Zahid Hasan Emon", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
                         Text("Head of IT · Brand Architect · Software & System Architect", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
+                    }
+                }else if(active.onboardingPending)item{
+                    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        SectionTitle("First sign-in · Set a private password")
+                        Text("Use at least 12 characters with letters and numbers. CRM access stays locked until administrator approval.",color=FreshTextMuted)
+                        OutlinedTextField(nextPassword,{nextPassword=it.take(72)},label={Text("New password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(confirmPassword,{confirmPassword=it.take(72)},label={Text("Confirm password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                        Button(enabled=!busy&&validEmployeePassword(nextPassword)&&nextPassword==confirmPassword,modifier=Modifier.fillMaxWidth(),onClick={
+                            val entered=nextPassword;nextPassword="";confirmPassword="";busy=true;error=""
+                            scope.launch{try{
+                                withContext(Dispatchers.IO){api.changeOnboardingPassword(active,entered)}
+                                logout()
+                                loginNotice="Password changed. Contact your administrator for activation before using CRM."
+                            }catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
+                        }){Text("Change password")}
+                        TextButton(enabled=!busy,onClick=::logout){Text("Sign out")}
                     }
                 }else{if(members.isEmpty())item{Text("No active employee membership. Contact administrator.")};items(members){v->Button(onClick={m=v},modifier=Modifier.fillMaxWidth()){Text(v.role+" · "+v.org.take(8))}};item{TextButton(onClick=::logout){Text("Sign out")}}}
             }
@@ -341,6 +360,7 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
                     }}}
                 }
                 else->{
+                    if(manager)item{EmployeeProvisionPanel(api,s,m,busy)}
                     if(manager)item{Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                         SectionTitle("Provider connection checks")
                         Text("Read-only checks. No customer information or AI generation.",color=FreshTextMuted)
@@ -357,4 +377,34 @@ private fun Workspace(api:FreshApi,s:FreshSession,m:FreshMember,exit:()->Unit){
             }
         }
     }
+}
+
+@Composable
+private fun EmployeeProvisionPanel(api:FreshApi,s:FreshSession,m:FreshMember,workspaceBusy:Boolean){
+    val scope=rememberCoroutineScope()
+    var jobId by remember{mutableStateOf("")}
+    var pending by remember{mutableStateOf(false)}
+    var notice by remember{mutableStateOf("")}
+    var secret by remember{mutableStateOf("")}
+    var show by remember{mutableStateOf(false)}
+    Panel{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        SectionTitle("Employee account provisioning")
+        Text("Create a roster-approved Auth account. CRM access remains disabled until administrator approval.",color=FreshTextMuted)
+        OutlinedTextField(jobId,{jobId=it.uppercase(Locale.ROOT).take(7)},label={Text("Employee Job ID")},enabled=!pending&&!workspaceBusy&&secret.isEmpty(),singleLine=true,modifier=Modifier.fillMaxWidth())
+        Button(enabled=!pending&&!workspaceBusy&&secret.isEmpty()&&Regex("^WIN[0-9]{4}$").matches(jobId),modifier=Modifier.fillMaxWidth(),onClick={
+            val selected=jobId;pending=true;notice="";show=false
+            scope.launch{try{
+                secret=withContext(Dispatchers.IO){api.provisionEmployee(s,m,selected)}
+                notice="Auth account created for "+selected+". Membership remains inactive."
+            }catch(e:CancellationException){throw e}catch(e:Exception){notice="Account creation not confirmed. Check Auth before retrying."}finally{pending=false}}
+        }){Text("Create employee account")}
+        if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(notice.isNotBlank())Text(notice,color=FreshTextMuted)
+        if(secret.isNotEmpty()){
+            Text("Deliver this temporary password privately to the named employee. It is not saved and cannot be displayed again.")
+            if(show)Text(secret,fontWeight=FontWeight.Bold)
+            OutlinedButton(onClick={show=!show}){Text(if(show)"Hide password" else "Reveal once")}
+            TextButton(onClick={secret="";show=false;jobId="";notice="Password dismissed."}){Text("Dismiss password")}
+        }
+    }}
 }
