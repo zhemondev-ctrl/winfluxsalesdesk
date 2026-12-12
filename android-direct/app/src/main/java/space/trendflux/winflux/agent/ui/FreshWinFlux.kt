@@ -50,9 +50,10 @@ fun FreshWinFlux(){
     var members by remember{mutableStateOf<List<FreshMember>>(emptyList())}
     var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")}
-    var nextPassword by remember{mutableStateOf("")};var confirmPassword by remember{mutableStateOf("")}
+    var currentPassword by remember{mutableStateOf("")};var nextPassword by remember{mutableStateOf("")};var confirmPassword by remember{mutableStateOf("")}
+    var onboardingState by remember{mutableStateOf("")}
     var loginNotice by remember{mutableStateOf("")}
-    fun logout(){val prior=s;s=null;m=null;members=emptyList();password="";nextPassword="";confirmPassword="";error="";if(prior!=null)scope.launch{try{withContext(Dispatchers.IO){api.logout(prior)}}catch(e:CancellationException){throw e}catch(_:Exception){}}}
+    fun logout(){val prior=s;s=null;m=null;members=emptyList();password="";currentPassword="";nextPassword="";confirmPassword="";onboardingState="";error="";if(prior!=null)scope.launch{try{withContext(Dispatchers.IO){api.logout(prior)}}catch(e:CancellationException){throw e}catch(_:Exception){}}}
     MaterialTheme(colorScheme=lightColorScheme(
         primary=FreshNavy,onPrimary=Color.White,primaryContainer=FreshChampagne,onPrimaryContainer=FreshNavy,
         secondary=FreshNavy,onSecondary=Color.White,secondaryContainer=FreshChampagne,onSecondaryContainer=FreshNavy,
@@ -85,22 +86,34 @@ fun FreshWinFlux(){
                         OutlinedTextField(password,{password=it.take(256)},label={Text("Password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                         Button(enabled=!busy&&employeeLoginAddress(email)!=null&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
                             val entered=password;val address=email;password="";busy=true;error="";loginNotice=""
-                            scope.launch{try{val pair=withContext(Dispatchers.IO){val a=api.signIn(address,entered);a to (if(a.onboardingPending)emptyList()else api.members(a))};s=pair.first;members=pair.second;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
+                            scope.launch{try{val result=withContext(Dispatchers.IO){
+                                val a=api.signIn(address,entered)
+                                val state=if(a.onboardingPending)api.onboardingStatus(a)else ""
+                                val usable=!a.onboardingPending||state=="approved"
+                                Triple(if(usable)a.copy(onboardingPending=false)else a,if(usable)api.members(a)else emptyList(),state)
+                            };s=result.first;members=result.second;onboardingState=result.third;m=members.singleOrNull()}catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
                         }){Text("Sign in")}
                         Text("Enter your assigned employee ID and private password. Company-provisioned account required.",color=FreshTextMuted)
                         Text("Designed, architected & developed by Zahid Hasan Emon", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
                         Text("Head of IT · Brand Architect · Software & System Architect", style = MaterialTheme.typography.bodySmall, color = FreshTextMuted)
                     }
+                }else if(active.onboardingPending&&onboardingState=="ready")item{
+                    Text("Password changed. Awaiting administrator approval.",color=FreshTextMuted)
+                    TextButton(enabled=!busy,onClick=::logout){Text("Sign out and sign in again after approval")}
+                }else if(active.onboardingPending&&onboardingState!="pending")item{
+                    Text("Onboarding is unavailable. Contact your administrator.",color=FreshTextMuted)
+                    TextButton(enabled=!busy,onClick=::logout){Text("Sign out")}
                 }else if(active.onboardingPending)item{
                     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                         SectionTitle("First sign-in · Set a private password")
-                        Text("Use at least 12 characters with letters and numbers. CRM access stays locked until administrator approval.",color=FreshTextMuted)
+                        Text("Use at least 12 characters with Latin letters and digits. CRM access stays locked until administrator approval.",color=FreshTextMuted)
+                        OutlinedTextField(currentPassword,{currentPassword=it.take(256)},label={Text("Current temporary password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(nextPassword,{nextPassword=it.take(72)},label={Text("New password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(confirmPassword,{confirmPassword=it.take(72)},label={Text("Confirm password")},enabled=!busy,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-                        Button(enabled=!busy&&validEmployeePassword(nextPassword)&&nextPassword==confirmPassword,modifier=Modifier.fillMaxWidth(),onClick={
-                            val entered=nextPassword;nextPassword="";confirmPassword="";busy=true;error=""
+                        Button(enabled=!busy&&currentPassword.isNotEmpty()&&currentPassword!=nextPassword&&validEmployeePassword(nextPassword)&&nextPassword==confirmPassword,modifier=Modifier.fillMaxWidth(),onClick={
+                            val old=currentPassword;val entered=nextPassword;currentPassword="";nextPassword="";confirmPassword="";busy=true;error=""
                             scope.launch{try{
-                                withContext(Dispatchers.IO){api.changeOnboardingPassword(active,entered)}
+                                withContext(Dispatchers.IO){api.changeOnboardingPassword(active,old,entered)}
                                 logout()
                                 loginNotice="Password changed. Contact your administrator for activation before using CRM."
                             }catch(e:CancellationException){throw e}catch(e:Exception){error=failure(e)}finally{busy=false}}
@@ -398,6 +411,13 @@ private fun EmployeeProvisionPanel(api:FreshApi,s:FreshSession,m:FreshMember,wor
                 notice="Auth account created for "+selected+". Membership remains inactive."
             }catch(e:CancellationException){throw e}catch(e:Exception){notice="Account creation not confirmed. Check Auth before retrying."}finally{pending=false}}
         }){Text("Create employee account")}
+        OutlinedButton(enabled=!pending&&!workspaceBusy&&secret.isEmpty()&&Regex("^WIN[0-9]{4}$").matches(jobId),modifier=Modifier.fillMaxWidth(),onClick={
+            val selected=jobId;pending=true;notice=""
+            scope.launch{try{
+                withContext(Dispatchers.IO){api.approveEmployee(s,m,selected)}
+                notice="Approved "+selected+". Employee can sign in using their new password."
+            }catch(e:CancellationException){throw e}catch(e:Exception){notice="Approval not confirmed. Verify employee completed password change and retry only if needed."}finally{pending=false}}
+        }){Text("Approve employee after password change")}
         if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(notice.isNotBlank())Text(notice,color=FreshTextMuted)
         if(secret.isNotEmpty()){

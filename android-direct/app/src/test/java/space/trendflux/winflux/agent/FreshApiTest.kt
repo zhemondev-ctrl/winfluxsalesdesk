@@ -53,12 +53,40 @@ class FreshApiTest {
     }
     @Test fun pendingPasswordUpdateUsesUserToken(){
         val api=FreshApi(Transport{method,url,h,body->
-            assertEquals("PUT",method);assertTrue(url.endsWith("/auth/v1/user"))
+            assertEquals("POST",method);assertTrue(url.endsWith("/functions/v1/winflux-employee-provision"))
             assertEquals("Bearer token",h["Authorization"])
-            assertEquals("test-private-123",JSONObject(body!!).getString("password"))
-            HttpResponse(200,"{\"id\":\"user\"}")
+            val payload=JSONObject(body!!)
+            assertEquals("change_password",payload.getString("action"))
+            assertEquals("test-temp-123",payload.getString("current_password"))
+            assertEquals("test-private-123",payload.getString("password"))
+            HttpResponse(200,"{\"status\":\"ready\"}")
         },"https://test.invalid","public")
-        api.changeOnboardingPassword(FreshSession("token","user",true),"test-private-123")
+        api.changeOnboardingPassword(FreshSession("token","user",true),"test-temp-123","test-private-123")
+    }
+    @Test fun managerApprovalUsesServiceGate(){
+        val api=FreshApi(Transport{method,url,h,body->
+            assertEquals("POST",method);assertTrue(url.endsWith("/functions/v1/winflux-employee-provision"))
+            assertEquals("Bearer token",h["Authorization"])
+            val payload=JSONObject(body!!)
+            assertEquals("approve",payload.getString("action"))
+            assertEquals("WIN0001",payload.getString("job_id"))
+            HttpResponse(200,"{\"status\":\"approved\",\"job_id\":\"WIN0001\"}")
+        },"https://test.invalid","public")
+        api.approveEmployee(FreshSession("token","user"),FreshMember("org","manager"),"WIN0001")
+    }
+    @Test fun agentCannotApprove(){
+        val api=FreshApi(Transport{_,_,_,_->throw AssertionError("Unexpected request")},"https://test.invalid","public")
+        try{api.approveEmployee(FreshSession("token","user"),FreshMember("org","agent"),"WIN0001");fail("Expected rejection")}
+        catch(e:FreshError){assertEquals(403,e.status)}
+    }
+    @Test fun onboardingStatusIsServerDerived(){
+        val api=FreshApi(Transport{method,url,headers,body->
+            assertEquals("POST",method);assertTrue(url.endsWith("/functions/v1/winflux-employee-provision"))
+            assertEquals("Bearer token",headers["Authorization"])
+            assertEquals("status",JSONObject(body!!).getString("action"))
+            HttpResponse(200,"{\"status\":\"ready\"}")
+        },"https://test.invalid","public")
+        assertEquals("ready",api.onboardingStatus(FreshSession("token","user",true)))
     }
     @Test fun rpcCarriesUserSession(){
         val api=FreshApi(Transport{method,url,h,_->assertEquals("POST",method);assertTrue(url.endsWith("/rpc/wf_create_lead"));assertEquals("Bearer token",h["Authorization"]);HttpResponse(200,"true")},"https://test.invalid","public")

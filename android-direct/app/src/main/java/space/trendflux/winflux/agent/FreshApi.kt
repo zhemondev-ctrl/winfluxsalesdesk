@@ -15,7 +15,7 @@ fun employeeLoginAddress(input: String): String? {
 }
 fun validEmployeePassword(value:String):Boolean =
     value.length>=12 && value.toByteArray(Charsets.UTF_8).size<=72 &&
-    value.any{it.isLetter()} && value.any{it.isDigit()} &&
+    value.any{it in 'a'..'z'||it in 'A'..'Z'} && value.any{it in '0'..'9'} &&
     !value.matches(Regex("^A![0-9a-fA-F-]{36}z9$"))
 class FreshError(val status:Int,val code:String=""):Exception("Request rejected")
 data class FreshSession(val token:String,val userId:String,val onboardingPending:Boolean=false)
@@ -46,11 +46,21 @@ class FreshApi(private val transport:Transport=UrlTransport(),private val base:S
         require(j.getString("job_id")==jobId && j.getBoolean("auth_created") && !j.getBoolean("membership_active") && j.getBoolean("first_login_required"))
         return j.getString("temporary_password").also { require(it.length in 16..72) }
     }
-    fun changeOnboardingPassword(s:FreshSession,newPassword:String){
+    fun onboardingStatus(s:FreshSession):String{
+        val j=JSONObject(request("/functions/v1/winflux-employee-provision",s,JSONObject().put("action","status")))
+        return j.getString("status").also { require(it in setOf("pending","ready","approved","unknown")) }
+    }
+    fun changeOnboardingPassword(s:FreshSession,currentPassword:String,newPassword:String){
         if(!s.onboardingPending)throw FreshError(403)
-        require(validEmployeePassword(newPassword))
-        val j=JSONObject(request("/auth/v1/user",s,JSONObject().put("password",newPassword),"PUT"))
-        require(j.getString("id")==s.userId)
+        require(currentPassword.isNotEmpty()&&currentPassword.length<=256&&newPassword!=currentPassword&&validEmployeePassword(newPassword))
+        val j=JSONObject(request("/functions/v1/winflux-employee-provision",s,JSONObject().put("action","change_password").put("current_password",currentPassword).put("password",newPassword)))
+        require(j.getString("status")=="ready")
+    }
+    fun approveEmployee(s:FreshSession,m:FreshMember,jobId:String){
+        if(m.role!="manager"||s.onboardingPending)throw FreshError(403)
+        require(Regex("^WIN[0-9]{4}$").matches(jobId))
+        val j=JSONObject(request("/functions/v1/winflux-employee-provision",s,JSONObject().put("action","approve").put("job_id",jobId)))
+        require(j.getString("status")=="approved"&&j.getString("job_id")==jobId)
     }
     fun logout(s:FreshSession){request("/auth/v1/logout?scope=local",s,JSONObject())}
     private fun rows(s:FreshSession,path:String):List<JSONObject>{

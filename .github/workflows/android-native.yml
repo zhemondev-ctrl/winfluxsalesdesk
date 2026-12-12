@@ -85,8 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p play-preflight
-          cp android-direct/app/build/outputs/bundle/release/app-release.aab play-preflight/WinFlux-4.0.5-UNSIGNED.aab
-          python3 -c 'import zipfile; z=zipfile.ZipFile("play-preflight/WinFlux-4.0.5-UNSIGNED.aab"); assert z.testzip() is None; assert "base/manifest/AndroidManifest.xml" in z.namelist(); assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".RSA",".DSA",".EC",".SF")) for n in z.namelist())'
+          cp android-direct/app/build/outputs/bundle/release/app-release.aab play-preflight/WinFlux-4.0.6-UNSIGNED.aab
+          python3 -c 'import zipfile; z=zipfile.ZipFile("play-preflight/WinFlux-4.0.6-UNSIGNED.aab"); assert z.testzip() is None; assert "base/manifest/AndroidManifest.xml" in z.namelist(); assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".RSA",".DSA",".EC",".SF")) for n in z.namelist())'
           (cd play-preflight && sha256sum *.aab > SHA256SUMS)
           echo 'UNSIGNED bundle; not for Play upload or installation.' > play-preflight/README.txt
       - uses: actions/upload-artifact@v4
