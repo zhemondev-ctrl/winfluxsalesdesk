@@ -205,4 +205,28 @@ class FreshApiTest {
         mixed = true
         assertEquals(403, assertThrows(FreshError::class.java) { api.load(session, agent) }.status)
     }
+
+    @Test fun dialRechecksCurrentAgentAndLeadConsentBeforeOpening() {
+        val id = "11111111-2222-3333-4444-555555555557"
+        val member = FreshMember(org, "agent")
+        val lead = JSONObject().put("org_id", org).put("id", id).put("owner_id", user)
+            .put("contact_permitted", true).put("stage", "assigned").put("phone", "+12025550100")
+        val fresh = JSONObject(lead.toString())
+        val api = fake { method, url, _, _ ->
+            assertEquals("GET", method)
+            val row = if (url.contains("/wf_members?")) JSONObject().put("org_id", org).put("role", "agent")
+            else {
+                assertTrue(url.contains("id=eq.$id&owner_id=eq.$user&contact_permitted=eq.true"))
+                fresh
+            }
+            HttpResponse(200, JSONArray().put(row).toString())
+        }
+        assertEquals("+12025550100", api.confirmDial(session, member, lead))
+        for ((field, value) in listOf("stage" to "lost", "owner_id" to id, "phone" to "+12025550102",
+                "contact_permitted" to false, "org_id" to user)) {
+            fresh.put(field, value)
+            assertEquals(403, assertThrows(FreshError::class.java) { api.confirmDial(session, member, lead) }.status)
+            fresh.put(field, lead.get(field))
+        }
+    }
 }

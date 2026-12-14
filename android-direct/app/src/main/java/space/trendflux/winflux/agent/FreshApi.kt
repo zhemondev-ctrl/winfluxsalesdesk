@@ -126,6 +126,20 @@ class FreshApi(
         }.distinctBy { it.userId }
     }
 
+    // Revalidate one lead on tap without reloading the whole dashboard.
+    fun confirmDial(s: FreshSession, m: FreshMember, lead: JSONObject): String {
+        val phone = dialTarget(lead, s.userId) ?: throw FreshError(403)
+        if (m.role != "agent" || m.org != lead.optString("org_id") || m !in members(s)) throw FreshError(403)
+        val id = UUID.fromString(lead.getString("id"))
+        val fresh = rows(s, "wf_leads?org_id=eq.${UUID.fromString(m.org)}&id=eq.$id" +
+            "&owner_id=eq.${UUID.fromString(s.userId)}&contact_permitted=eq.true" +
+            "&select=id,org_id,owner_id,stage,contact_permitted,phone&limit=1").singleOrNull()
+        if (fresh == null || fresh.optString("id") != id.toString() || fresh.optString("org_id") != m.org ||
+            dialTarget(fresh, s.userId) != phone) throw FreshError(403)
+        if (s.remainingMillis() == 0L) throw FreshError(401)
+        return phone
+    }
+
     fun load(s: FreshSession, m: FreshMember): FreshData {
         if (m !in members(s)) throw FreshError(403)
         val org = UUID.fromString(m.org)
