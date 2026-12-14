@@ -10,25 +10,14 @@ android {
         applicationId = "space.trendflux.winflux.agent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "4.0.2"
+        versionCode = 50
+        versionName = "4.0.3"
     }
-    // The company signing key, when the build is given one (GitHub secrets; never in the repo).
-    // With the same key every build installs over the last; without it the build tools make a
-    // throwaway key and the previous app must be uninstalled first.
-    val companyKey = System.getenv("WINFLUX_KEYSTORE").orEmpty()
-    if (companyKey.isNotBlank()) signingConfigs.create("company") {
-        storeFile = file(companyKey)
-        storePassword = System.getenv("WINFLUX_KEYSTORE_PASSWORD")
-        keyAlias = System.getenv("WINFLUX_KEY_ALIAS")
-        keyPassword = System.getenv("WINFLUX_KEY_PASSWORD")
-    }
+    // Keep debug installs and data separate. Only the protected release job signs
+    // the verified unsigned outputs, so Gradle never needs company credentials.
     buildTypes {
-        debug { if (companyKey.isNotBlank()) signingConfig = signingConfigs.getByName("company") }
-        release {
-            isMinifyEnabled = false
-            if (companyKey.isNotBlank()) signingConfig = signingConfigs.getByName("company")
-        }
+        debug { applicationIdSuffix = ".debug" }
+        release { isMinifyEnabled = false }
     }
     buildFeatures { compose = true }
     compileOptions {

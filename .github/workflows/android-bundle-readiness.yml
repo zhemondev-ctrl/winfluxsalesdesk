@@ -12,8 +12,18 @@ on:
     paths:
       - 'android-direct/**'
       - 'supabase/config.toml'
+      - 'supabase/functions/**'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/company-release.yml'
+      - '.github/workflows/verify-android.sh'
       - '.github/workflows/android-bundle-readiness.yml'
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      artifact_id:
+        description: Validated unsigned build artifact
+        value: ${{ jobs.build.outputs.artifact_id }}
 
 permissions:
   contents: read
@@ -23,9 +33,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test migrations and authorization on isolated PostgreSQL
+        run: bash supabase/tests/run-local.sh
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     defaults:
       run:
         shell: bash
@@ -43,6 +63,11 @@ jobs:
           gradle-version: '8.9'
       - name: Verify authorized backend configuration
         run: python3 android-direct/scripts/check_backend.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Test guidance API contracts
+        run: node --experimental-strip-types --test supabase/functions/tests/guidance.test.ts
       - name: Check Android SDK
         run: |
           set -euo pipefail
@@ -54,37 +79,45 @@ jobs:
           fi
           test -f "$SDK_ROOT/platforms/android-35/android.jar"
           test -x "$SDK_ROOT/build-tools/35.0.0/apksigner"
-      - name: Test and compile Android release bundle
+      - name: Test, lint and assemble Android packages
         run: |
-          set -euo pipefail
-          gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
+          gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:lintDebug :app:lintRelease \
+            :app:assembleDebug :app:assembleRelease :app:bundleRelease
       - name: Validate artifacts and write checksums
         run: |
           set -euo pipefail
-          mkdir -p release-evidence
           aab=android-direct/app/build/outputs/bundle/release/app-release.aab
           apk=android-direct/app/build/outputs/apk/debug/app-debug.apk
-          test -s "$aab"
-          test -s "$apk"
-          unzip -tq "$aab"
-          unzip -tq "$apk"
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-          sha256sum "$aab" "$apk" > release-evidence/SHA256SUMS
+          unsigned=android-direct/app/build/outputs/apk/release/app-release-unsigned.apk
+          for file in "$apk" "$unsigned" "$aab"; do
+            test -s "$file"
+            unzip -tq "$file"
+          done
+          bash .github/workflows/verify-android.sh "$apk" debug release-evidence/debug
+          bash .github/workflows/verify-android.sh "$unsigned" release release-evidence/release
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee release-evidence/debug/SIGNATURE.txt
+          sha256sum "$aab" "$apk" "$unsigned" | tee release-evidence/SHA256SUMS
           git rev-parse HEAD > release-evidence/SOURCE_COMMIT
-          printf '%s\n' 'Unsigned release AAB and debug APK; not approved for publication.' > release-evidence/STATUS.txt
+          echo 'Unsigned release APK/AAB and debug APK. Not approved for publication.' > release-evidence/STATUS.txt
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: android-bundle-readiness-${{ github.run_id }}
+          name: android-bundle-readiness-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             android-direct/app/build/outputs/bundle/release/app-release.aab
+            android-direct/app/build/outputs/apk/release/app-release-unsigned.apk
             android-direct/app/build/outputs/apk/debug/app-debug.apk
             release-evidence/
           if-no-files-found: error
           retention-days: 7
+      - name: Link checked packages
+        run: echo '[Download APK, AAB and checksums](${{ steps.upload.outputs.artifact-url }})' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-bundle-unit-tests-${{ github.run_id }}
-          path: android-direct/app/build/test-results/
+          name: android-bundle-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            android-direct/app/build/test-results/
+            android-direct/app/build/reports/lint-results-*
           if-no-files-found: warn
           retention-days: 7
