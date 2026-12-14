@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,9 +35,9 @@ import space.trendflux.winflux.agent.*
 fun GuidedInterviewPanel(model: AppModel, lead: Lead, result: CallResult, locked: Boolean) {
     val bn = LocalBengali.current
     val questions = interviewQuestions(result)
-    var answers by rememberSaveable(lead.id, result.name) { mutableStateOf(ArrayList(List(questions.size) { "" })) }
-    var step by rememberSaveable(lead.id, result.name) { mutableStateOf(0) }
-    var voiceStep by remember(lead.id, result.name) { mutableStateOf(-1) }
+    var answers by rememberSaveable(lead.id, result.name) { mutableStateOf<List<String>>(List(questions.size) { "" }) }
+    var step by rememberSaveable(lead.id, result.name) { mutableIntStateOf(0) }
+    var voiceStep by remember(lead.id, result.name) { mutableIntStateOf(-1) }
     var status by remember(lead.id, result.name) { mutableStateOf("") }
     var review by remember(lead.id, result.name) { mutableStateOf<BriefState>(BriefState.None) }
     var reviewedNote by remember(lead.id, result.name) { mutableStateOf("") }

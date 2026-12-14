@@ -36,6 +36,7 @@ import space.trendflux.winflux.agent.reportVolumeCsv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -61,7 +62,7 @@ import space.trendflux.winflux.agent.reportVolume
 fun CallsScreen(model: AppModel) {
     val bn = LocalBengali.current
     val onCall = model.callMark?.onCall == true
-    var days by remember { mutableStateOf(7) }
+    var days by remember { mutableIntStateOf(7) }
     var outcome by remember { mutableStateOf(ReportOutcome.ALL) }
     var query by remember { mutableStateOf("") }
     val filtered = filterReports(model.recent, ReportFilters(days, outcome, query), Instant.now(), ZoneId.systemDefault())
