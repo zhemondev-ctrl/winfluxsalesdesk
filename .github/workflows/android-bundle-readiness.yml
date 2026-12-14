@@ -40,6 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test migrations and authorization on isolated PostgreSQL
         run: bash supabase/tests/run-local.sh
+      - name: Exercise the Android PostgREST contract with synthetic identities
+        run: python3 supabase/tests/postgrest.py
 
   build:
     runs-on: ubuntu-latest
