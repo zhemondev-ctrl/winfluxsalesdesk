@@ -16,7 +16,18 @@ if [[ ! -w /dev/kvm ]]; then
   sudo chmod g+rw /dev/kvm
 fi
 "$tools/sdkmanager" --install 'platform-tools' 'emulator' "$image"
-echo no | "$tools/avdmanager" create avd --force --name winflux_ci --package "$image" --device pixel_6
+# New command-line tools and emulator builds may pick different XDG defaults.
+export ANDROID_USER_HOME="$RUNNER_TEMP/winflux-android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+mkdir -p "$ANDROID_AVD_HOME"
+avd="$ANDROID_AVD_HOME/winflux_ci.avd"
+echo no | "$tools/avdmanager" create avd --force --name winflux_ci --package "$image" --device pixel_6 --path "$avd"
+test -s "$avd/config.ini"
+if [[ ! -s "$ANDROID_AVD_HOME/winflux_ci.ini" ]]; then
+  printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/winflux_ci.ini"
+fi
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx winflux_ci
 export ANDROID_SERIAL=emulator-5554
 "$ANDROID_HOME/emulator/emulator" -avd winflux_ci -port 5554 -no-snapshot -no-window \
   -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none \
