@@ -61,3 +61,6 @@ jobs:
           name: unit-test-results
           path: android-direct/app/build/test-results/
           if-no-files-found: ignore
+      - name: Test clean install and sign-in screen on Android 15
+        timeout-minutes: 12
+        run: bash android-direct/scripts/emulator-smoke.sh

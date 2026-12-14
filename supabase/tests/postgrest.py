@@ -1,14 +1,14 @@
 """Disposable local-only Postgres/PostgREST integration checks for FreshApi.kt."""
 
-import subprocess as sp
-import json
 import base64
 import hashlib
 import hmac
-import time
-import io
 import http.client
+import io
+import json
 import secrets
+import subprocess as sp
+import time
 import uuid
 from pathlib import Path
 
