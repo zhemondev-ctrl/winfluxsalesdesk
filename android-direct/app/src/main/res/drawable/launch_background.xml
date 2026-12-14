@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Match the Android 12 platform splash on API 26–30, without an extra activity or delay. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/brand_navy"/>
+    <item android:drawable="@drawable/ic_mark" android:gravity="center"
+        android:width="288dp" android:height="288dp"/>
+</layer-list>
