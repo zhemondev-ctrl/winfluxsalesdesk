@@ -65,6 +65,8 @@ jobs:
           gradle-version: '8.9'
       - name: Verify authorized backend configuration
         run: python3 android-direct/scripts/check_backend.py
+      - name: Exercise company release gates without signing credentials
+        run: python3 android-direct/scripts/test-release-gates.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'

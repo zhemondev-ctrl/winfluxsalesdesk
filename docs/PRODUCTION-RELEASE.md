@@ -34,3 +34,52 @@ The original PR only validated a debug APK and unsigned AAB. The companion nativ
 - After approved integration to main and authorized signing approval, manually run Company signed release candidate from main with an internal HTTPS evidence URL free of secrets. Reviewers must validate the contents. CI checks the input format only. The signing job checks source, hashes and pinned certificate, signs both formats, verifies APK and JAR signatures and compares APK metadata. No automatic deployment or Play upload.
 - Verify the recorded SHA-256 and certificate before installing the approved APK on a managed pilot handset. Test clean install, upgrade over the last company release, manager and agent cases above, invalid credentials, duplicate submissions, network loss and logout. Record exact artifact, OS and handset, date, operator and results. Obtain separate distribution approval before a staged internal rollout.
 - Stop rollout on access leaks, signature mismatch, crash loops, lost or duplicated reports or failed login. Disable AI routing separately if necessary. Preserve audit evidence and the last known-good signed package. Prefer a same-key, higher-version rebuild of known-good code over uninstall or forced downgrade. Retest compatibility with the retained database, reconcile writes, and require DBA approval for any restore. Never reset live data as a client rollback.
+
+## Follow-up decision · hold
+
+The repository is public and GitHub listed no environments at the follow-up check.
+The default branch did not contain the candidate workflow. Neither an open PR
+nor a successful build authorizes a release. The GitHub artifact workflow now
+requires a private release repository to prevent public access to signed packages.
+No visibility or admin settings were changed. An administrator may instead
+choose an approved private signing and distribution system with equivalent
+controls. Do not place production secrets on the public repository.
+
+The candidate job checks the production reviewer rule, prevention of self-review,
+current main revision, a successful native emulator step for that same revision,
+and independent approval for the workflow run. Missing metadata or API permissions
+stop the workflow. Verify the repository plan supports environment protection
+and the token can read it. Run `python3 android-direct/scripts/test-release-gates.py`
+to exercise synthetic approval cases without using any signing keys.
+
+Only the default Supabase branch was visible. The proposed stage and inventory
+RPCs, session policy and latest report column were absent in hosted metadata.
+The client's first-login change cannot serve as administrator approval. Confirm
+that rehashing or administrator password resets cannot clear a temporary flag
+prematurely. Confirm the credential flow for the active Supabase password client
+separately from the legacy six-digit PIN route. The AI route now targets the
+[web mobile API](../web-mobile/README.md). The web route requires separate
+integration and live verification before enabling it.
+
+## Physical pilot evidence
+
+After independent signing and controlled installation, use one authorized
+USB phone with Android SDK platform tools and build tools 35.0.0. Obtain
+the artifact SHA-256 and company fingerprint through a trusted channel.
+This check reads the installed base APK and compares its hash. It does not
+install, launch, change permissions or read employee data.
+
+```sh
+bash android-direct/scripts/verify-handset.sh "$COMPANY_APK" "$APPROVED_APK_SHA256" "$PINNED_CERT_SHA256"
+```
+
+Record the following privately. Never put phone identifiers, credentials or
+employee records into the PR. Every item starts pending.
+
+| Acceptance item | Evidence needed |
+|---|---|
+| Device identity and build | Operator, date, managed device model, OS, approved SHA-256, certificate, verified fresh install and upgrade |
+| Employee access | Approved manager and agent access, password change, old session denial, pending and other-tenant denial |
+| CRM | Consent recheck, dialer return, own dictation, reviewed AI or fallback, report revision, supervisor approval and follow-up |
+| Resilience | Expiry, network loss during a write, refresh without duplicate, background and restart |
+| Pilot decision | Any defects, rollback rehearsal, independent operations approval and distribution scope |
