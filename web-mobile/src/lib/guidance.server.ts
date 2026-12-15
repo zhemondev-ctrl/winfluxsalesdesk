@@ -41,11 +41,7 @@ export function guidance(config: Configuration, send = fetch) {
   let windowEnd = 0;
   return async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return reply(405);
-    if (
-      !["/api/public/mobile/guidance", "/functions/v1/api/public/mobile/guidance"].includes(
-        new URL(req.url).pathname,
-      )
-    ) return reply(404);
+    if (new URL(req.url).pathname !== "/api/public/mobile/guidance") return reply(404);
     const authorization = req.headers.get("authorization");
     if (!authorization || !/^Bearer [^\s]+$/.test(authorization)) return reply(401);
     if (req.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
@@ -185,7 +181,7 @@ export function guidance(config: Configuration, send = fetch) {
         draft[key] = value.trim();
       }
       if (report && body.outcome === "declined") {
-        draft.follow_up = body.language === "bn"
+        draft["follow_up"] = body.language === "bn"
           ? "অনুরোধ মানুন। আর যোগাযোগ করবেন না।"
           : "Respect the refusal. Do not contact again.";
       }

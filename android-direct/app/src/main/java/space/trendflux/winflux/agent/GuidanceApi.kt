@@ -9,7 +9,6 @@ internal data class GuidanceDraft(
 )
 
 internal class GuidanceApi(private val transport: Transport = UrlTransport()) {
-    // The Supabase gateway mounts the mobile API under /functions/v1.
     fun request(
         session: FreshSession, member: FreshMember, taskId: String, bengali: Boolean,
         reviewedNote: String? = null, outcome: String? = null
@@ -27,8 +26,8 @@ internal class GuidanceApi(private val transport: Transport = UrlTransport()) {
             body.put("note", reviewedNote.trim()).put("outcome", outcome)
         }
         val result = transport.send(
-            "POST", Config.DATA_URL + "/functions/v1/api/public/mobile/guidance",
-            mapOf("apikey" to Config.PUBLIC_KEY, "Authorization" to "Bearer " + session.token),
+            "POST", Config.APP_URL + "/api/public/mobile/guidance",
+            mapOf("Authorization" to "Bearer " + session.token),
             body.toString()
         )
         if (result.status != 200) throw FreshError(result.status)

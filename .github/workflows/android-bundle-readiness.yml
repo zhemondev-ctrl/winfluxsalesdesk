@@ -12,7 +12,7 @@ on:
     paths:
       - 'android-direct/**'
       - 'supabase/config.toml'
-      - 'supabase/functions/**'
+      - 'web-mobile/**'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
       - '.github/workflows/company-release.yml'
@@ -69,7 +69,7 @@ jobs:
         with:
           node-version: '22.16.0'
       - name: Test guidance API contracts
-        run: node --experimental-strip-types --test supabase/functions/tests/guidance.test.ts
+        run: node --experimental-strip-types --test web-mobile/tests/guidance.test.ts
       - name: Check Android SDK
         run: |
           set -euo pipefail

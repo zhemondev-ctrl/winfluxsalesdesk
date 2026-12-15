@@ -11,7 +11,7 @@
 | Leads and calls | Manager lead intake, explicit contact permission, active agent roster, versioned assignments, ownership and permission recheck before ACTION_DIAL | Authorized handset test with synthetic number. No background or private call collection. |
 | Work | Agent acceptance, editable self-dictation, reviewed report, explicit manager approval or revision, follow-up created atomically on approval in proposed migration | Verify speech service disclosure, consent withdrawal, delayed approval, retry and reconnect in staging. |
 | Inventory and reporting | Available property creation, visible inventory, guarded stage changes, visible pipeline and report counts, manager audit events | Verify new RPCs on compatible schema. Lists limited to 100. No financial close, payment or booking verification implemented. |
-| AI | Server-only provider key, current employee and task checks, explicit redaction confirmation, editable drafts, optional manual path | [Enablement checklist](../supabase/functions/README.md), provider approval, gateway limits and live controlled tenant test. No bulk export or automatic write. |
+| AI | Server-only provider key, current employee and task checks, explicit redaction confirmation, editable drafts, optional manual path | [Enablement checklist](../web-mobile/README.md), provider approval, gateway limits and live controlled tenant test. No bulk export or automatic write. |
 | Packaging | Isolated debug package, unsigned release APK and AAB, checksum and permission checks, protected signing workflow | Exact-commit CI, protected reviewer settings, authorized signing identity, device acceptance and internal release authorization. |
 
 ## Security review and database rollout

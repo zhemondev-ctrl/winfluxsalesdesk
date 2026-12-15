@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guidance } from "../api/guidance.ts";
+import { guidance } from "../src/lib/guidance.server.ts";
 
 const org = "11111111-2222-3333-4444-555555555555";
 const task = "22222222-2222-3333-4444-555555555555";
@@ -184,4 +184,29 @@ test("per-isolate burst throttle stops duplicate provider requests", async () =>
   for (let i = 0; i < 6; i++) assert.equal((await handle(request())).status, 200);
   assert.equal((await handle(request())).status, 429);
   assert.equal(calls.filter((call) => call.method === "POST").length, 6);
+});
+
+test("a direct Edge Function route cannot invoke the web guidance handler", async () => {
+  const { handle, calls } = fixture();
+  const oldRoute = new Request(config.url + "/functions/v1/api/public/mobile/guidance", {
+    method: "POST",
+    headers: { Authorization: "Bearer synthetic", "Content-Type": "application/json" },
+    body: JSON.stringify(base),
+  });
+  assert.equal((await handle(oldRoute)).status, 404);
+  assert.equal(calls.length, 0);
+});
+
+test("server entry point does not use the web app default database when unconfigured", async () => {
+  const { env } = await import("node:process");
+  const previous = env["WINFLUX_SUPABASE_URL"];
+  delete env["WINFLUX_SUPABASE_URL"];
+  try {
+    const { handleGuidance } = await import("../src/lib/mobile-guidance.server.ts");
+    const response = await handleGuidance(request());
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {});
+  } finally {
+    if (previous !== undefined) env["WINFLUX_SUPABASE_URL"] = previous;
+  }
 });

@@ -11,9 +11,9 @@ class GuidanceApiTest {
     @Test fun preparationSendsNoNoteOrOutcome() {
         val api = GuidanceApi(Transport { method, url, headers, body ->
             assertEquals("POST", method)
-            assertEquals(Config.DATA_URL + "/functions/v1/api/public/mobile/guidance", url)
+            assertEquals(Config.APP_URL + "/api/public/mobile/guidance", url)
             assertEquals("Bearer test-jwt", headers["Authorization"])
-            assertEquals(Config.PUBLIC_KEY, headers["apikey"])
+            assertEquals(setOf("Authorization"), headers.keys)
             val payload = JSONObject(body!!)
             assertEquals("prepare", payload.getString("mode"))
             assertEquals("bn", payload.getString("language"))
@@ -24,7 +24,10 @@ class GuidanceApiTest {
     }
 
     @Test fun reportRequiresReviewAndReturnsSuggestionsOnly() {
-        val api = GuidanceApi(Transport { _, _, _, body ->
+        val api = GuidanceApi(Transport { method, url, headers, body ->
+            assertEquals("POST", method)
+            assertEquals(Config.APP_URL + "/api/public/mobile/guidance", url)
+            assertEquals(mapOf("Authorization" to "Bearer test-jwt"), headers)
             val payload = JSONObject(body!!)
             assertEquals("report", payload.getString("mode"))
             assertEquals("Asked for a visit.", payload.getString("note"))
