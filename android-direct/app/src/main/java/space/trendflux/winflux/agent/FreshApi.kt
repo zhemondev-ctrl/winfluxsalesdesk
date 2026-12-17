@@ -185,7 +185,8 @@ class FreshApi(
     }
 
     // A timeout is ambiguous. Never replay mutations automatically or treat a
-    // duplicate/stale response as success. Require the server's exact receipt.
+    // duplicate/stale response as success. A report retry can succeed only when
+    // the server returns the exact original receipt for identical payload/version.
     fun rpc(s: FreshSession, name: String, body: JSONObject): String {
         val expected = when (name) {
             "wf_create_lead", "wf_create_property" -> JSONObject.quote(body.getString("p_id"))

@@ -143,28 +143,48 @@ $$;
 
 -- Nullable for historic tasks. No rewrites of existing reports.
 alter table public.wf_tasks add column latest_report_id uuid references public.wf_reports(id);
+-- Exact report receipts can be replayed after an ambiguous network response.
+-- Historic rows lack the original version and are not eligible for replay.
+alter table public.wf_reports add column submitted_from_version bigint check (submitted_from_version >= 0);
 
 create or replace function wf_internal.submit_report(p_org uuid,p_task uuid,p_report uuid,p_version bigint,p_note text,p_outcome text,p_next timestamptz)
-returns uuid language plpgsql security definer set search_path = '' as $$
-declare v_task public.wf_tasks%rowtype;
+returns uuid language plpgsql security definer set search_path = '' as $
+declare
+  v_task public.wf_tasks%rowtype;
+  v_saved public.wf_reports%rowtype;
 begin
   perform wf_internal.require_employee(p_org,'agent');
   select * into v_task from public.wf_tasks where org_id=p_org and id=p_task and owner_id=auth.uid() for update;
   if not found then raise exception 'not_authorized' using errcode='42501'; end if;
+  -- Scope is checked before the receipt; another agent cannot replay it.
+  select * into v_saved from public.wf_reports
+    where id=p_report and org_id=p_org and task_id=p_task and author_id=auth.uid();
+  if found then
+    if v_saved.submitted_from_version is not null and
+      row(v_saved.submitted_from_version,v_saved.reviewed_note,v_saved.outcome,v_saved.next_action_at)
+        is not distinct from row(p_version,trim(p_note),p_outcome,p_next) then
+      return v_saved.id;
+    end if;
+    raise exception 'report_request_changed' using errcode='23505';
+  end if;
   if v_task.version is distinct from p_version then raise exception 'stale_version' using errcode='40001'; end if;
   if v_task.status<>'accepted' then raise exception 'invalid_transition'; end if;
-  if p_note !~ '[^[:space:]]' then raise exception 'empty_report'; end if;
+  -- Do not submit new work against a lead moved after the task was opened.
+  perform 1 from public.wf_leads where org_id=p_org and id=v_task.lead_id
+    and owner_id=v_task.owner_id for share;
+  if not found then raise exception 'lead_reassigned' using errcode='42501'; end if;
+  if coalesce(p_note,'') !~ '[^[:space:]]' then raise exception 'empty_report'; end if;
   if (p_outcome='follow_up' and (p_next is null or not isfinite(p_next) or p_next<=now()))
     or (p_outcome<>'follow_up' and p_next is not null) then raise exception 'invalid_follow_up'; end if;
-  insert into public.wf_reports(id,org_id,task_id,author_id,reviewed_note,outcome,next_action_at)
-    values(p_report,p_org,p_task,auth.uid(),trim(p_note),p_outcome,p_next);
+  insert into public.wf_reports(id,org_id,task_id,author_id,reviewed_note,outcome,next_action_at,submitted_from_version)
+    values(p_report,p_org,p_task,auth.uid(),trim(p_note),p_outcome,p_next,p_version);
   update public.wf_tasks set status='submitted',version=version+1,latest_report_id=p_report
     where org_id=p_org and id=p_task;
   insert into public.wf_audit_events(org_id,actor_id,entity_type,entity_id,action)
     values(p_org,auth.uid(),'task',p_task,'report_submitted');
   return p_report;
 end;
-$$;
+$;
 
 create or replace function wf_internal.transition_task(p_org uuid,p_task uuid,p_version bigint,p_status text)
 returns bigint language plpgsql security definer set search_path = '' as $$

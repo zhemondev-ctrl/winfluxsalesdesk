@@ -112,11 +112,29 @@ begin
     perform public.wf_submit_report(org,task,report,1,'Note','follow_up',now());
     raise exception 'past follow up';
   exception when raise_exception then assert sqlerrm='invalid_follow_up'; end;
-  perform public.wf_submit_report(org,task,report,1,'First','connected');
+  -- A stale UI cannot submit a new report after administrator reassignment.
+  reset role;
+  update public.wf_leads set owner_id=peer where id=lead and org_id=org;
+  set local role authenticated;
   begin
     perform public.wf_submit_report(org,task,report,1,'First','connected');
-    raise exception 'duplicate report';
-  exception when serialization_failure then null; end;
+    raise exception 'reassigned lead accepted';
+  exception when insufficient_privilege then assert sqlerrm='lead_reassigned'; end;
+  reset role;
+  update public.wf_leads set owner_id=agent where id=lead and org_id=org;
+  set local role authenticated;
+  assert public.wf_submit_report(org,task,report,1,'First','connected')=report;
+  -- Same request after lost response receives the original durable receipt.
+  assert public.wf_submit_report(org,task,report,1,'First','connected')=report;
+  begin
+    perform public.wf_submit_report(org,task,report,1,'Changed','connected');
+    raise exception 'changed retry accepted';
+  exception when unique_violation then assert sqlerrm='report_request_changed'; end;
+  assert (select count(*)=1 from public.wf_reports where id=report);
+  assert (select version=2 from public.wf_tasks where id=task);
+  reset role;
+  assert (select count(*)=1 from public.wf_audit_events where entity_id=task and action='report_submitted');
+  set local role authenticated;
   begin
     perform public.wf_transition_task(org,task,2,'completed');
     raise exception 'self approval';
