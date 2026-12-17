@@ -148,7 +148,7 @@ alter table public.wf_tasks add column latest_report_id uuid references public.w
 alter table public.wf_reports add column submitted_from_version bigint check (submitted_from_version >= 0);
 
 create or replace function wf_internal.submit_report(p_org uuid,p_task uuid,p_report uuid,p_version bigint,p_note text,p_outcome text,p_next timestamptz)
-returns uuid language plpgsql security definer set search_path = '' as $
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_task public.wf_tasks%rowtype;
   v_saved public.wf_reports%rowtype;
@@ -184,7 +184,7 @@ begin
     values(p_org,auth.uid(),'task',p_task,'report_submitted');
   return p_report;
 end;
-$;
+$$;
 
 create or replace function wf_internal.transition_task(p_org uuid,p_task uuid,p_version bigint,p_status text)
 returns bigint language plpgsql security definer set search_path = '' as $$
