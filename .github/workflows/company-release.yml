@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       acceptance_evidence:
-        description: 'URL of reviewed runtime acceptance and rollout approval evidence'
+        description: 'HTTPS evidence URL (no secrets). Company reviewers must verify it before approving this run.'
         required: true
         type: string
 permissions:
@@ -11,67 +11,188 @@ permissions:
 concurrency:
   group: company-release
   cancel-in-progress: false
+# Share the same read-only checks across three release boundaries. GitHub-hosted
+# Ubuntu supplies gh and Python. Inaccessible or incomplete data stops signing.
+env:
+  VERIFY_RELEASE: |
+    import json, os, re, subprocess
+    env = os.environ
+    repo = env["GITHUB_REPOSITORY"]
+    sha = env["GITHUB_SHA"]
+
+    def require(ok, message):
+        if not ok:
+            raise SystemExit(message)
+
+    def get(path):
+        response = subprocess.check_output(["gh", "api", f"repos/{repo}{path}"])
+        return json.loads(response)
+
+    require(env["GITHUB_REF"] == "refs/heads/main", "Dispatch from main")
+    require(re.fullmatch(r"https://[A-Za-z0-9.-]+/[^\s?]+", env["EVIDENCE"]),
+            "Supply a secret-free HTTPS evidence URL")
+    require(get("")["visibility"] == "private", "Private repository required")
+    require(get("/git/ref/heads/main")["object"]["sha"] == sha, "main has changed")
+    production = get("/environments/production")
+    require(production["name"] == "production" and any(
+        rule["type"] == "required_reviewers" and rule.get("reviewers")
+        and rule.get("prevent_self_review") is True
+        for rule in production["protection_rules"]
+    ), "Require production reviewers and prevent self-review")
+
+    runs = get("/actions/workflows/android-native.yml/runs"
+               f"?branch=main&head_sha={sha}&status=success&per_page=100")
+    native = next((r for r in runs["workflow_runs"] if
+                   r["head_sha"] == sha and r["head_branch"] == "main"
+                   and r["event"] in ("push", "workflow_dispatch")
+                   and r["status"] == "completed" and r["conclusion"] == "success"), None)
+    require(native, "Run Android native app on this main commit first")
+    jobs = get(f"/actions/runs/{native['id']}/jobs")["jobs"]
+    require(any(step["name"] == "Test clean install and sign-in screen on Android 15"
+                and step["conclusion"] == "success" for job in jobs for step in job["steps"]),
+            "Missing successful API 35 emulator smoke test")
+
+    if env["GITHUB_JOB"] != "preflight":
+        run_path = "/actions/runs/" + env["GITHUB_RUN_ID"]
+        run = get(run_path)
+        require(run["head_sha"] == sha and run["head_branch"] == "main"
+                and run["event"] == "workflow_dispatch", "Unexpected release revision")
+        # GitHub enforces reviewer/team membership. Bind approval to this
+        # run and production environment ID, never to a prior build.
+        review = next((r for r in get(run_path + "/approvals") if
+                       r["state"] == "approved" and r["user"]["id"] != run["actor"]["id"]
+                       and any(e["id"] == production["id"] for e in r["environments"])), None)
+        require(review, "No independent production approval for this release run")
+        print(f"Production approval by user ID {review['user']['id']} for {sha}")
+    print(f"Verified {sha} with native run {native['id']}")
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main'
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: production
-    env:
-      KEYSTORE_BASE64: ${{ secrets.WINFLUX_KEYSTORE_BASE64 }}
-      WINFLUX_KEYSTORE_PASSWORD: ${{ secrets.WINFLUX_KEYSTORE_PASSWORD }}
-      WINFLUX_KEY_ALIAS: ${{ secrets.WINFLUX_KEY_ALIAS }}
-      WINFLUX_KEY_PASSWORD: ${{ secrets.WINFLUX_KEY_PASSWORD }}
-      EXPECTED_CERT: ${{ vars.WINFLUX_SIGNING_CERT_SHA256 }}
-      ACCEPTANCE_EVIDENCE: ${{ inputs.acceptance_evidence }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Verify private main, production safeguards and emulator smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE: ${{ inputs.acceptance_evidence }}
+        run: python3 -I -c "$VERIFY_RELEASE"
       - uses: actions/checkout@v4
-      - name: Reject missing release prerequisites
-        run: |
-          set -euo pipefail
-          for name in KEYSTORE_BASE64 WINFLUX_KEYSTORE_PASSWORD WINFLUX_KEY_ALIAS WINFLUX_KEY_PASSWORD EXPECTED_CERT; do
-            if [[ -z "${!name}" ]]; then echo "Required configuration missing: $name"; exit 1; fi
-          done
-          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
-          [[ "$ACCEPTANCE_EVIDENCE" == https://* ]]
-          umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/company.jks"
-          test -s "$RUNNER_TEMP/company.jks"
-          echo "WINFLUX_KEYSTORE=$RUNNER_TEMP/company.jks" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Test foundation on the release commit
+        run: node --experimental-strip-types --test foundation/tests/foundation.test.ts
+
+  build:
+    needs: preflight
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    uses: ./.github/workflows/android-bundle-readiness.yml
+
+  # Configure production with required company reviewers and main-only deployments.
+  # No source checkout, Gradle execution or package installation with signing secrets.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Check build reference
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
-          gradle-version: '8.9'
-      - name: Backend boundary and Android SDK
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+      - name: Check exact source, packages and SDK
         run: |
           set -euo pipefail
-          python3 android-direct/scripts/check_backend.py
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Unit tests and signed release APK
-        run: gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
-      - name: Verify company certificate and APK permissions
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          cp android-direct/app/build/outputs/apk/release/app-release.apk release/WinFlux-company.apk
+          [[ "$(cat release-evidence/SOURCE_COMMIT)" == "$GITHUB_SHA" ]]
+          sha256sum --check --strict release-evidence/SHA256SUMS
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          "$BT/apksigner" verify --verbose --print-certs release/WinFlux-company.apk | tee release/SIGNATURE.txt
-          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/SIGNATURE.txt)"
-          [[ "${ACTUAL,,}" == "${EXPECTED_CERT,,}" ]]
-          "$BT/aapt2" dump permissions release/WinFlux-company.apk | tee release/PERMISSIONS.txt
-          if grep "uses-permission" release/PERMISSIONS.txt | grep -vE "android.permission.(INTERNET)'|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then exit 1; fi
-          grep -q "android.permission.INTERNET" release/PERMISSIONS.txt
-          (cd release && sha256sum WinFlux-company.apk > SHA256SUMS)
-          printf '%s\n' "$GITHUB_SHA" > release/COMMIT.txt
-          printf '%s\n' "$ACCEPTANCE_EVIDENCE" > release/ACCEPTANCE-EVIDENCE.txt
-      - uses: actions/upload-artifact@v4
+          if [[ ! -x "$BT/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          "$BT/zipalign" -f -P 16 4 android-direct/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+      - name: Require production approval for this exact release before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE: ${{ inputs.acceptance_evidence }}
+        run: python3 -I -c "$VERIFY_RELEASE"
+      - name: Pin company identity, sign APK and AAB and verify both
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WINFLUX_KEYSTORE_BASE64 }}
+          WINFLUX_KEYSTORE_PASSWORD: ${{ secrets.WINFLUX_KEYSTORE_PASSWORD }}
+          WINFLUX_KEY_ALIAS: ${{ secrets.WINFLUX_KEY_ALIAS }}
+          WINFLUX_KEY_PASSWORD: ${{ secrets.WINFLUX_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.WINFLUX_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 WINFLUX_KEYSTORE_PASSWORD WINFLUX_KEY_ALIAS WINFLUX_KEY_PASSWORD EXPECTED_CERT; do
+            if [[ -z "${!name}" ]]; then echo "Missing configuration: $name"; exit 1; fi
+          done
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/company.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+          unset KEYSTORE_BASE64
+          cert=$(keytool -exportcert -keystore "$key" -storepass:env WINFLUX_KEYSTORE_PASSWORD \
+            -alias "$WINFLUX_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          [[ "$cert" == "${EXPECTED_CERT,,}" ]]
+          mkdir release
+          apk=release/WinFlux-company.apk
+          aab=release/WinFlux-company.aab
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" sign --ks "$key" --ks-key-alias "$WINFLUX_KEY_ALIAS" \
+            --ks-pass env:WINFLUX_KEYSTORE_PASSWORD --key-pass env:WINFLUX_KEY_PASSWORD --out "$apk" aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs "$apk" | tee release/SIGNATURE.txt
+          actual=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' release/SIGNATURE.txt)
+          [[ "${actual,,}" == "$cert" ]]
+
+          jarsigner -keystore "$key" -storepass:env WINFLUX_KEYSTORE_PASSWORD -keypass:env WINFLUX_KEY_PASSWORD \
+            -sigfile WINFLUX -signedjar "$aab" android-direct/app/build/outputs/bundle/release/app-release.aab "$WINFLUX_KEY_ALIAS"
+          jarsigner -verify -strict -keystore "$key" -storepass:env WINFLUX_KEYSTORE_PASSWORD \
+            "$aab" "$WINFLUX_KEY_ALIAS" | tee release/AAB-SIGNATURE.txt
+          echo "Verified signer SHA-256: $cert" >> release/AAB-SIGNATURE.txt
+      - name: Compare signed metadata and record release evidence
+        env:
+          ACCEPTANCE_EVIDENCE: ${{ inputs.acceptance_evidence }}
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/zipalign" -c -P 16 4 release/WinFlux-company.apk
+          "$BT/aapt2" dump permissions release/WinFlux-company.apk > release/PERMISSIONS.txt
+          "$BT/aapt2" dump badging release/WinFlux-company.apk > release/BADGING.txt
+          diff release-evidence/release/PERMISSIONS.txt release/PERMISSIONS.txt
+          diff release-evidence/release/BADGING.txt release/BADGING.txt
+          cd release
+          sha256sum WinFlux-company.apk WinFlux-company.aab | tee SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > COMMIT.txt
+          printf '%s\n' "$ACCEPTANCE_EVIDENCE" > ACCEPTANCE-EVIDENCE.txt
+      - name: Recheck repository visibility and approval before upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE: ${{ inputs.acceptance_evidence }}
+        run: python3 -I -c "$VERIFY_RELEASE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        id: signed
         with:
-          name: WinFlux-company-signed-candidate
+          name: WinFlux-company-signed-candidate-${{ github.run_attempt }}
           path: release/
           if-no-files-found: error
-      - name: Remove transient signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/company.jks"
+          retention-days: 7
+      - name: Link signed candidate
+        run: echo '[Company candidate, signatures and checksums](${{ steps.signed.outputs.artifact-url }})' >> "$GITHUB_STEP_SUMMARY"

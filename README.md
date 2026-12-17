@@ -1,6 +1,6 @@
 # WinFlux Sales Desk
 
-Internal Android CRM based on WinFlux native 3.0.10, with report filtering and daily volume analytics added in 3.0.11.
+WinFlux AI 4.0.3 (50) is the internal Android CRM candidate for Winstone Properties Ltd. See the [current feature matrix, security findings and release controls](docs/PRODUCTION-RELEASE.md).
 
 ## Source boundaries
 
@@ -17,7 +17,11 @@ python3 android-direct/scripts/check_backend.py
 gradle -p android-direct --no-daemon :app:testDebugUnitTest :app:assembleDebug
 ```
 
-See [Android documentation](android-direct/README.md) and GitHub Actions. The workflow publishes a debug APK, signature report and SHA-256. Company signing is optional via repository secrets; without a stable key this is not a production release. No new permissions, backend credentials or migrations. The authorized backend remains jiltgrsdszzmnmfylkxe. Live API acceptance, manager roles, property booking, persistent offline queue and production release signing remain separate gates.
+See [Android documentation](android-direct/README.md) for all checks. The current Supabase target is `mrenouavnsftksxoljvq`. CI builds a separate debug APK and unsigned release APK and AAB. Company signing requires a protected manual workflow and approval.
+
+## Historical changes
+
+The following notes describe earlier versions. Current onboarding, permissions, backend and release policy are documented above.
 
 Tracking issue: #2.
 

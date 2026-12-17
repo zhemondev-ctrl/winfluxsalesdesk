@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name" translatable="false">WinFlux AI</string>
+    <color name="brand_navy">#10243D</color>
+    <color name="brand_gold">#D4B780</color>
+    <color name="brand_ivory">#F5EBD8</color>
+    <color name="app_background">#F8F9FC</color>
+
     <style name="WinFlux" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/cream</item>
-        <item name="android:statusBarColor">@color/ink</item>
-        <item name="android:navigationBarColor">@color/cream</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:statusBarColor">@color/brand_navy</item>
+        <item name="android:navigationBarColor">@color/brand_navy</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
-    <color name="cream">#F9F5EA</color>
-    <color name="ink">#0B272B</color>
+    <style name="WinFlux.Launch" parent="WinFlux">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
 </resources>
